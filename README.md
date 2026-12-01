@@ -173,29 +173,67 @@ Cline is not locked to a single AI provider. Use whichever model fits your workf
 | Ollama / LM Studio | Run local models on your machine |
 | Any OpenAI-compatible API | Self-hosted or third-party endpoints |
 
+## What's New in Kline vs. Upstream `main`
+
+Synced with upstream Cline (`v4.1.28`), **Kline** adds **+10,000 lines across 108 files** focused on local LLM mastery, hardware-aware VRAM automation, inline autocomplete, and cross-platform build reliability:
+
+| Area | Upstream `main` | Kline (`2026-9-update-limits-and-name`) |
+|------|-----------------|------------------------------------------|
+| **Ollama Configuration** | Basic Base URL, Model ID, Context Window | Full power-user parameter suite (`temperature`, `min_p`, `top_p`, `top_k`, `repeat_penalty`, `num_predict`, `num_gpu`, `num_batch`, deterministic `seed`, `think` toggle), patched `ollama-ai-provider-v2` passthrough, and one-click `Preload` / `Free VRAM` |
+| **GPU Context Autotuning** | Manual guessing; silent CPU spillover | One-click **`GPU Context Tune`** binary/step probe (`probeOllamaContext`) that finds the largest `num_ctx` fitting **100% in GPU VRAM**, with persistent calibration badges and snap-to-tuned slider |
+| **Live Telemetry & Chat UX** | Basic token counter | Live `100% GPU` / CPU split badge, GB VRAM usage, real-time `tok/s` decode & prefill speed, in-chat Ollama model switcher + architecture inspector (`Tools` / `Vision` / quant badges), pinned `ProcessingStatusBar`, and `StickyUserMessage` |
+| **Inline Autocomplete** | Not included | Built-in VS Code FIM ghost-text provider powered by local/remote Ollama, **64K default context**, `Think` toggle (default `false`), `keep_alive: -1` VRAM pinning, **disabled by default**, and reactive `On`/`Off` VS Code status bar + hover telemetry |
+| **Context & Tool Output Limits** | `48K` read/cmd/search, `50K` file cap, `8K` tool result cap | **4× expanded**: `192K` read/cmd/search windows, `200K` file-content cap, and `32K` tool-result cap in `MessageBuilder` |
+| **Ollama Networking** | WHATWG `fetch` / Undici (`duplex` crashes on Mac) | 100% native Node `http`/`https` TCP sockets (`adapter: "http"`) across all Ollama RPCs and autocomplete |
+| **macOS & Proxy Builds** | Requires Rosetta 2 / `grpc-tools` download / direct HTTPS | Native Apple Silicon `protoc` auto-discovery, automatic `curl -fsSL` proxy SSL fallback, optional `buf`, and one-command `bun run package:quick` VSIX packaging |
+
+---
+
 ## First-Class Local Model & Ollama Support
 
-Kline provides deep, native support for running local models via Ollama with dedicated controls and real-time hardware telemetry built directly into the interface:
+Kline provides deep, native support for running local models via Ollama with dedicated controls and real-time hardware telemetry built directly into the interface.
+
+<p align="center">
+  <img src="assets/screenshots/ollama-autotune-telemetry.jpg" alt="Kline Ollama Chat Toolbar, Live GPU/VRAM Telemetry, and GPU Context Window Autotuner" width="90%" />
+  <br />
+  <em>Virtual preview: In-chat Ollama model inspector, live 100% GPU / VRAM / tok/s telemetry, and one-click GPU Context Autotuner.</em>
+</p>
 
 - **In-Chat Model Switching & Inspection**: Select and switch local Ollama models on the fly directly from the chat toolbar without leaving your conversation. View inspected model architecture details (parameter size, quantization level, family, native context window) along with verified badges for native tool calling and multimodal vision support.
 - **VRAM Context Autotuning (`GPU Context Tune`)**: Automatically calibrate your context window size with one click. The autotuner probes your hardware in fine-grained steps to find the maximum context size that fits **100% into GPU VRAM**, preventing performance collapse from silent CPU memory spillover.
 - **Live Hardware & Inference Telemetry**: Monitor real-time GPU vs. CPU layer allocation (`100% GPU` badge) and active VRAM usage in GB with dynamic color-coded indicators, alongside live inference speed (`tok/s` decode and prefill), token counts, request duration, and cumulative session token usage.
 - **Granular Context Control**: Fine-tune your context window using a precision slider with increments from `512` up to `1M` tokens, complete with quick-select presets, snap-to-autotuned indicators, and native context limit warnings.
 - **VRAM Lifecycle Management**: Free GPU VRAM immediately with one-click model unloading (`keep_alive: 0`), or preload and warm up model weights into VRAM before running tasks (`keep_alive: 10m` in chat or `keep_alive: -1` for persistent pinning).
+
+### Massive Ollama Configuration Uplift
+
+<p align="center">
+  <img src="assets/screenshots/ollama-power-settings.jpg" alt="Kline Uplifted Ollama Provider Configuration Panel" width="90%" />
+  <br />
+  <em>Virtual preview: Uplifted Ollama Provider settings with calibration banner, full sampling/hardware controls, and VRAM warm-up.</em>
+</p>
+
 - **Power-User Sampling & Hardware Controls**: Directly adjust `temperature`, `min_p` sampling, `top_p`, `top_k`, `repeat_penalty`, max generation tokens (`num_predict`), GPU offload layers (`num_gpu`), prompt batch size (`num_batch`), deterministic `seed` (for reproducible completions), and reasoning/thinking mode (`think`) toggles for models like DeepSeek-R1 and Qwen3.
-- **Expanded 4× Tool Output Limits**: File read, terminal command output, and search result limits have been expanded from `48,000` to **`192,000` characters** so high-context local models can inspect large files and logs without aggressive middle-truncation.
+- **Expanded 4× Tool & Message Limits**: File read, terminal command output, and search result limits have been expanded from `48,000` to **`192,000` characters** (with `MessageBuilder` aligned at `200,000` file-content chars and `32,000` tool-result chars) so high-context local models can inspect large files and logs without aggressive middle-truncation.
+- **Enhanced Chat UX**: Includes a pinned `ProcessingStatusBar` showing live agent activity (`Thinking...`, `Reading file...`, `Running command...`) with quick cancel controls, plus `StickyUserMessage` and smoother auto-scroll behavior for long sessions.
 - **Zero-`fetch` Native Socket Transport**: All Ollama endpoints (model listing, status polling, context probing, preloading, unloading, and completions) communicate exclusively over Node's native `http`/`https` TCP sockets (`adapter: "http"`), completely bypassing Electron's flaky `fetch`/Undici layer.
 
 ## Local Inline Autocomplete (Ghost Text)
 
-Kline includes built-in inline code autocomplete for Visual Studio Code, providing fast, intelligent ghost-text completions powered entirely by your local or remote Ollama models:
+Kline includes built-in inline code autocomplete for Visual Studio Code, providing fast, intelligent ghost-text completions powered entirely by your local or remote Ollama models (**disabled by default** so it never consumes VRAM until you turn it on):
+
+<p align="center">
+  <img src="assets/screenshots/autocomplete-ghost-status.jpg" alt="Kline Local Inline Autocomplete Ghost Text, Settings Panel, and VS Code Status Bar Tooltip" width="90%" />
+  <br />
+  <em>Virtual preview: Local FIM ghost-text completion, dedicated Autocomplete settings pane, and VS Code status bar On/Off indicator with hover telemetry.</em>
+</p>
 
 - **Private & Local Code Completion**: Generates code suggestions in real time as you type, running 100% against your local machine or private Ollama server with zero code or telemetry leaving your environment.
 - **Fill-in-the-Middle (FIM) Support**: Uses standard FIM formatting (`<|fim_prefix|>`, `<|fim_suffix|>`, `<|fim_middle|>`) to analyze both prefix and suffix around your cursor, delivering accurate completions compatible with popular code models such as `qwen2.5-coder`, `deepseek-coder`, `starcoder2`, and `codellama`.
 - **Large Context Window (Default 64K)**: Pre-configured with a default context window of **65,536 tokens** (`64K`) and quick presets (`2K`, `4K`, `8K`, `16K`, `32K`, `64K`). The provider allocates context proportionally (approx. 80% prefix / 20% suffix) so completions take advantage of large files without premature truncation.
-- **Persistent VRAM Pinning (`keep_alive: -1`) & Startup Preload**: Automatically preloads your autocomplete model into VRAM when the extension starts (including over remote/SSH workspaces) with `keep_alive: -1`. Even if an inline request times out while warming a large model, Kline retains the model in memory so it is never unloaded behind your back unless you explicitly click **Free VRAM**.
+- **Persistent VRAM Pinning (`keep_alive: -1`) & Startup Preload**: When enabled, automatically preloads your autocomplete model into VRAM on startup (or immediately when toggled on, including over remote/SSH workspaces) with `keep_alive: -1`. Even if an inline request times out while warming a large model, Kline retains the model in memory so it is never unloaded behind your back unless you explicitly click **Free VRAM**.
 - **Think / Reasoning Option**: Includes a dedicated `Think` checkbox for reasoning models, defaulting to `false` (and automatically stripping stray `<think>` tags) so ghost text renders with zero reasoning overhead and minimal latency.
-- **Status Bar Enabled/Disabled Indicator & Hover Telemetry**: Clearly displays `$(sparkle) Cline Autocomplete: On` or `$(circle-slash) Cline Autocomplete: Off` (disabled by default) in the VS Code status bar. Hover over it at any time to inspect active status, model name, formatted context window size (e.g., `65,536 (64K)`), and endpoint URL—or click it to toggle autocomplete on/off.
+- **Status Bar Enabled/Disabled Indicator & Hover Telemetry**: Clearly displays `$(sparkle) Cline Autocomplete: On` or `$(circle-slash) Cline Autocomplete: Off` (disabled by default) in the VS Code status bar and stays reactively synced with Settings. Hover over it at any time to inspect active status, model name, formatted context window size (e.g., `65,536 (64K)`), and endpoint URL—or click it to toggle autocomplete on/off.
 - **Flexible Configuration (Shared or Standalone)**:
   - **Shared with Chat**: Automatically inherits the Ollama server URL, credentials, and model configured for your Chat assistant.
   - **Standalone Configuration**: Dedicate a separate, fast FIM code model for real-time autocomplete while reserving heavier models for chat and plan/act modes.
@@ -205,10 +243,10 @@ Kline includes built-in inline code autocomplete for Visual Studio Code, providi
   - **Preload Weights**: Warm up and pin weights into GPU VRAM (`keep_alive: -1`) so inline suggestions appear with zero cold-start latency.
   - **Free VRAM**: Instantly unload model weights from GPU memory (`keep_alive: 0`) when you need to reclaim resources.
 - **Controls & Keybindings**:
-  - Automatically displays ghost suggestions while typing in any open file.
+  - Automatically displays ghost suggestions while typing in any open file (once enabled).
   - Manually trigger suggestions at any time using `Alt + \` (Linux/Windows) or `Option + \` (macOS).
   - Accept with `Tab` or dismiss with `Esc`.
-  - Toggle on/off from the VS Code status bar (`$(sparkle) Cline Autocomplete`) or via Settings &rarr; **Autocomplete**.
+  - Toggle on/off from the VS Code status bar (`Cline Autocomplete: On` / `Off`) or via Settings &rarr; **Autocomplete**.
 
 ## Building & Packaging from Source (macOS Apple Silicon & Corporate Proxy Ready)
 
