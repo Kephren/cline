@@ -69,7 +69,7 @@ describe("getEffectiveAutocompleteConfig", () => {
 
 		const config = await getEffectiveAutocompleteConfig({ stateManager: mockStateManager })
 
-		expect(config.enabled).toBe(true)
+		expect(config.enabled).toBe(false)
 		expect(config.baseUrl).toBe("http://localhost:11434")
 		expect(config.modelId).toBeUndefined()
 		expect(config.numCtx).toBe(65536)

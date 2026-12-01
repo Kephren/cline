@@ -17,14 +17,35 @@ export interface StateManagerLike {
 
 export interface StateProviderLike {
 	stateManager?: StateManagerLike
+	postStateToWebview?: () => Promise<void>
 	controller?: {
 		stateManager?: StateManagerLike
+		postStateToWebview?: () => Promise<void>
+	}
+}
+
+const configChangeListeners = new Set<() => void>()
+
+export function onAutocompleteConfigChanged(listener: () => void): () => void {
+	configChangeListeners.add(listener)
+	return () => {
+		configChangeListeners.delete(listener)
+	}
+}
+
+export function notifyAutocompleteConfigChanged(): void {
+	for (const listener of configChangeListeners) {
+		try {
+			listener()
+		} catch {
+			// Ignore listener errors
+		}
 	}
 }
 
 export async function getEffectiveAutocompleteConfig(provider: StateProviderLike): Promise<AutocompleteConfig> {
 	const stateManager = provider.stateManager || provider.controller?.stateManager
-	const enabled = stateManager?.getGlobalSettingsKey("autocompleteEnabled") ?? true
+	const enabled = stateManager?.getGlobalSettingsKey("autocompleteEnabled") ?? false
 	const shareWithChat = stateManager?.getGlobalSettingsKey("autocompleteShareWithChat") ?? true
 
 	let ollamaFromProvidersJson: any

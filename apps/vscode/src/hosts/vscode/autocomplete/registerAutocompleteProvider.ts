@@ -1,5 +1,5 @@
 import * as vscode from "vscode"
-import { getEffectiveAutocompleteConfig, type StateProviderLike } from "./autocompleteConfig"
+import { getEffectiveAutocompleteConfig, onAutocompleteConfigChanged, type StateProviderLike } from "./autocompleteConfig"
 import { ClineInlineCompletionProvider } from "./InlineCompletionProvider"
 
 export function registerAutocompleteProvider(
@@ -14,6 +14,7 @@ export function registerAutocompleteProvider(
 	disposables.push(vscode.languages.registerInlineCompletionItemProvider(selector, provider))
 
 	// Preload autocomplete model when the extension is first loaded with infinite keep_alive (-1)
+	// (no-op if autocomplete is disabled, which is the default)
 	void (async () => {
 		// Yield slightly to ensure stateManager and network listeners are initialized (especially in remote sessions)
 		await new Promise((r) => setTimeout(r, 1000))
@@ -25,7 +26,7 @@ export function registerAutocompleteProvider(
 
 	const updateStatusBar = async () => {
 		const config = await getEffectiveAutocompleteConfig(stateProvider)
-		statusBarItem.text = `$(sparkle) Cline Autocomplete`
+		statusBarItem.text = config.enabled ? `$(sparkle) Cline Autocomplete: On` : `$(circle-slash) Cline Autocomplete: Off`
 		statusBarItem.color = config.enabled ? undefined : new vscode.ThemeColor("descriptionForeground")
 
 		const ctxFormatted =
@@ -51,6 +52,11 @@ export function registerAutocompleteProvider(
 	statusBarItem.show()
 	disposables.push(statusBarItem)
 
+	const unsubscribeConfig = onAutocompleteConfigChanged(() => {
+		void updateStatusBar()
+	})
+	disposables.push({ dispose: unsubscribeConfig })
+
 	disposables.push(
 		vscode.window.onDidChangeActiveTextEditor(() => {
 			void updateStatusBar()
@@ -69,10 +75,18 @@ export function registerAutocompleteProvider(
 		vscode.commands.registerCommand("cline.toggleAutocomplete", async () => {
 			const stateManager = stateProvider.stateManager || stateProvider.controller?.stateManager
 			if (stateManager && stateManager.setGlobalState) {
-				const current = stateManager.getGlobalSettingsKey("autocompleteEnabled") ?? true
-				await stateManager.setGlobalState("autocompleteEnabled", !current)
+				const current = stateManager.getGlobalSettingsKey("autocompleteEnabled") ?? false
+				const next = !current
+				await stateManager.setGlobalState("autocompleteEnabled", next)
 				await updateStatusBar()
-				vscode.window.showInformationMessage(`Cline Autocomplete is now ${!current ? "enabled" : "disabled"}.`)
+				const postState = stateProvider.postStateToWebview || stateProvider.controller?.postStateToWebview
+				if (postState) {
+					void postState.call(stateProvider.postStateToWebview ? stateProvider : stateProvider.controller)
+				}
+				if (next) {
+					void provider.preloadModel()
+				}
+				vscode.window.showInformationMessage(`Cline Autocomplete is now ${next ? "enabled" : "disabled"}.`)
 			}
 		}),
 	)
