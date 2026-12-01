@@ -14,7 +14,6 @@ import { featureFlagsService } from "@/services/feature-flags"
 import { getDistinctId } from "@/services/logging/distinctId"
 import { getExtensionVariant } from "@/services/telemetry/rollout-metadata"
 import { getLatestAnnouncementId } from "@/utils/announcements"
-import { getClineOnboardingModels } from "../models/getClineOnboardingModels"
 
 /**
  * Builds the ExtensionState object to push to the webview.
@@ -35,7 +34,6 @@ export async function getStateToPostToWebview(controller: {
 	const stateManager = controller.stateManager
 
 	// Get API configuration from cache for immediate access
-	const onboardingModels = getClineOnboardingModels()
 	const apiConfiguration = stateManager.getApiConfiguration()
 	const lastShownAnnouncementId = stateManager.getGlobalStateKey("lastShownAnnouncementId")
 	const taskHistory = stateManager.getGlobalStateKey("taskHistory")
@@ -162,7 +160,6 @@ export async function getStateToPostToWebview(controller: {
 		defaultTerminalProfile,
 		isNewUser,
 		welcomeViewCompleted,
-		onboardingModels,
 		mcpResponsesCollapsed,
 		taskHistory: processedTaskHistory,
 		shouldShowAnnouncement,

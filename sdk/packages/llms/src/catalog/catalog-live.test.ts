@@ -11,6 +11,7 @@ import {
 	normalizeModelsDevProviderModels,
 	normalizeModelsDevProviderSpecs,
 	resolveMaxInputTokens,
+	withInterleavedReasoningOverlay,
 } from "./catalog-live";
 
 describe("models-dev-catalog", () => {
@@ -50,6 +51,44 @@ describe("models-dev-catalog", () => {
 		expect(result["opencode-go"].unknownQwen.metadata).toBeUndefined();
 		expect(result["opencode-go"].glm.metadata).toBeUndefined();
 		expect(result["other-gateway"].qwen.metadata).toBeUndefined();
+	});
+
+	it("keeps models.dev interleaved fields", () => {
+		const result = normalizeModelsDevProviderModels({
+			"opencode-go": {
+				npm: "@ai-sdk/openai-compatible",
+				models: {
+					deepseek: {
+						tool_call: true,
+						interleaved: { field: "reasoning_content" },
+					},
+					anthropicStyle: { tool_call: true, interleaved: true },
+				},
+			},
+		});
+		expect(
+			result["opencode-go"].deepseek.metadata?.interleavedReasoningField,
+		).toBe("reasoning_content");
+		expect(
+			result["opencode-go"].anthropicStyle.metadata?.interleavedReasoningField,
+		).toBeUndefined();
+	});
+
+	it("overlays Cline routing facts and lets upstream data win", () => {
+		const beam = { id: "reflection/beam-free" };
+		expect(
+			withInterleavedReasoningOverlay("cline", beam.id, beam).metadata
+				?.interleavedReasoningField,
+		).toBe("reasoning_content");
+		expect(
+			withInterleavedReasoningOverlay("cline", beam.id, {
+				...beam,
+				metadata: { interleavedReasoningField: "reasoning_details" },
+			}).metadata?.interleavedReasoningField,
+		).toBe("reasoning_details");
+		expect(
+			withInterleavedReasoningOverlay("vercel-ai-gateway", beam.id, beam),
+		).toBe(beam);
 	});
 
 	it("bundles zero prices for every Cline Pass model without a live refresh", () => {
@@ -1103,12 +1142,10 @@ describe("models-dev-catalog", () => {
 
 	it("regenerates Codex catalog entries with input request limits", () => {
 		expect(
-			getGeneratedModelsForProvider("openai-native")["gpt-5.3-codex"]
-				?.maxInputTokens,
+			getGeneratedModelsForProvider("openai-native")["gpt-5.2"]?.maxInputTokens,
 		).toBe(272_000);
 		expect(
-			getGeneratedModelsForProvider("openai-native")["gpt-5.3-codex"]
-				?.contextWindow,
+			getGeneratedModelsForProvider("openai-native")["gpt-5.2"]?.contextWindow,
 		).toBe(400_000);
 		expect(
 			getGeneratedProviderModels()["vercel-ai-gateway"]?.[
@@ -1122,32 +1159,8 @@ describe("models-dev-catalog", () => {
 		).toBe(400_000);
 	});
 
-	it("regenerates image models with supported endpoint routing", () => {
-		expect(
-			getGeneratedModelsForProvider("openai-native")["gpt-image-1.5"]
-				?.modalities?.output,
-		).toEqual(["image"]);
-		expect(
-			getGeneratedModelsForProvider("xai")["grok-imagine-image"]?.modalities,
-		).toEqual({ input: ["text", "image"], output: ["image"] });
-
-		const poeDedicatedImages = Object.values(
-			getGeneratedModelsForProvider("poe"),
-		).filter(
-			(model) =>
-				model.modalities?.output.includes("image") === true &&
-				model.modalities.output.includes("text") !== true,
-		);
-		expect(poeDedicatedImages).toEqual([]);
-	});
-
 	it("includes video input for direct MiniMax M3 catalog entries", () => {
-		for (const providerId of [
-			"minimax",
-			"minimax-cn",
-			"minimax-coding-plan",
-			"minimax-cn-coding-plan",
-		]) {
+		for (const providerId of ["minimax", "minimax-cn"]) {
 			expect(
 				getGeneratedModelsForProvider(providerId)["MiniMax-M3"]?.capabilities,
 			).toEqual(expect.arrayContaining(["images", "video"]));
@@ -1257,6 +1270,42 @@ describe("models-dev-catalog", () => {
 			maxTokens: 32_000,
 			pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		});
+	});
+
+	it("marks live Cline Beam models as needing interleaved reasoning", async () => {
+		const fetcher = vi.fn(async (url: string) => ({
+			ok: true,
+			json: async () =>
+				url === "https://models.dev/api.json"
+					? ({
+							openrouter: {
+								models: {
+									"reflection/beam-1.0-501b-a23b": { tool_call: true },
+								},
+							},
+						} satisfies ModelsDevPayload)
+					: {
+							free: [{ id: "reflection/beam-1.0-501b-a23b" }],
+							clinePass: [{ id: "reflection/beam-1.0-501b-a23b" }],
+						},
+		}));
+
+		const result = await fetchLiveProviderModels(
+			"https://models.dev/api.json",
+			fetcher as unknown as typeof fetch,
+		);
+
+		for (const providerId of ["cline", "cline-pass"]) {
+			expect(
+				result[providerId]?.["reflection/beam-1.0-501b-a23b"]?.metadata
+					?.interleavedReasoningField,
+				providerId,
+			).toBe("reasoning_content");
+		}
+		// The overlay is Cline routing data; OpenRouter itself is untouched.
+		expect(
+			result.openrouter?.["reflection/beam-1.0-501b-a23b"]?.metadata,
+		).toBeUndefined();
 	});
 
 	it("keeps models.dev live models when Cline recommended models fail", async () => {

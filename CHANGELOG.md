@@ -1,5 +1,71 @@
 # Changelog
 
+## [4.1.28]
+
+### Changed
+
+- Refreshed the model catalog. The OpenAI provider no longer lists ids the upstream catalog marks deprecated, including `gpt-4o`, `gpt-4.1`, `gpt-5`, `gpt-5-mini`, `gpt-5.1`, `gpt-5.3-codex`, `o3` and `o3-pro`. `gpt-5.3-codex-spark` is no longer listed for ChatGPT subscriptions. Adds the Concentrate and Prima Labs providers.
+- The third-party license notices in the extension package now cover software that was missing from the list.
+- Internal telemetry cleanup.
+
+## [4.1.27]
+
+### Added
+
+- LM Studio settings have an API key field, for servers with "Require Authentication" turned on.
+- The MCP tab shows a "read-only" badge on tools whose server declares them read-only.
+- The Account view has a Privacy settings link to the Cline web app's data-use preferences.
+- The extension package now includes its third-party license notices.
+
+### Changed
+
+- With no saved model, the Cline provider now starts on the first free model instead of Claude Sonnet 5.5. Saved selections are untouched.
+- The reasoning effort dropdown shows the effort a new task will actually use, and has a Default entry that clears the saved setting.
+- A provider's model list refreshes after you save its API key or base URL, and a failed refresh (such as a rejected key) shows as an error in the model picker.
+- `read_files` results are no longer cut to 8k characters on the way to the model. A read now arrives in full, up to the tool's own limit of 2000 lines or about 48k characters.
+- Refreshed the model catalog. Adds 94 providers from models.dev and drops Lilac and Tempr. The Cline recommended list adds Muse Ember. The Cline free list drops Reflection Beam, Laguna S 2.1 and Solar Mini 4. ClinePass drops DeepSeek V4.1 Flash, Mimo V2.6 Flash, Mimo V2.6 Pro, MiniMax M3, Qwen3.7 Plus and Qwen3.7 Max. Default models change for 67 other providers, mostly to Kimi K3.1 Pro, Gemini 4 Neon (including the `gemini` and `vertex` providers) or DeepSeek V4.1 Flash 1017.
+
+### Fixed
+
+- Picking "None" for reasoning effort is now saved and sent. Before, GPT-6 on Azure kept its default effort and rejected tool calls.
+- Turning reasoning off now reaches custom models that have saved Model Configuration overrides. Before, gpt-5.6 and gpt-6 chat-completions endpoints rejected every tool call.
+- On the native OpenAI provider, the reasoning level is fitted to what each model supports, so `max` and Extra High are no longer rejected by GPT-5.x and o-series models.
+- Reflection Beam no longer fails every turn with `400 Missing required parameter: 'messages[n].reasoning_content'` after a compaction or a model switch.
+- Compaction no longer falls back to the basic summary on models the catalog doesn't describe.
+- LiteLLM: the legacy `max_tokens` field is no longer used as the input budget when the model reports `max_output_tokens`.
+- Reasoning text from a turn that was cancelled or failed no longer shows up at the start of the next turn's reasoning.
+- Commit search passes your query to git as arguments instead of shell text, so a quoted search matches the exact phrase.
+- Security: undici raised to 7.30.1, which fixes two process-crash issues.
+
+## [4.1.26]
+
+### Added
+
+- Cloud tasks: Settings > API Configuration has a Local | Cloud toggle when cloud sessions are on. Cloud picks the Cline model new cloud tasks run on, saved separately from your local models. Clicking the model label in a cloud session's composer opens it there.
+- Starting or resuming a cloud sandbox shows a progress card with the repo, branch and steps (start sandbox, clone repository, start agent). It collapses once the agent starts.
+
+### Changed
+
+- Cloud sessions hide the Plan/Act toggle and the auto-approve bar instead of showing them disabled.
+- With no model chosen, the Cline provider uses Claude Sonnet 5.5 again, which is back at the top of Cline's recommended list.
+- Model requests retry at most 3 times instead of 5.
+- Kimi K3 now gets `max` reasoning for Extra High and Max, instead of an `xhigh` setting it rejects.
+- Refreshed the model catalog. Adds the CommandCode, Reflection, Liquid Inference and Munito AI providers and drops CrofAI, iFlow and Llama. The Cline free list adds Reflection Beam, Nemotron 3.5 Lightning and Laguna S 2.1 and drops Mimo V2.6 Flash and Muse Spark 1.3 Contributor. ClinePass now defaults to Kimi K3.1 Pro and adds MiniMax M3.1 Flash and DeepSeek V4.1 Flash 1017. Default models change for most other providers, mostly to Kimi K3.1 Pro, MiniMax M3.1 Flash or DeepSeek V4.1 Flash 1017. If you use a provider without pinning a model, expect a different default.
+
+### Fixed
+
+- GPT-6 models (such as `gpt-6-sol` and `gpt-6.1-sol`) work on OpenAI and Azure OpenAI-compatible endpoints, and SAP AI Core no longer rejects requests with "Unsupported parameter: 'max_tokens'". Both now get `max_completion_tokens`.
+- Gemini API keys (the `gemini` provider) no longer send native Google Search. Free-tier keys failed every turn with a 429 quota error on Gemini 3+, and on Gemini 2.x every Cline tool was dropped.
+- Toggling Plan/Act while a task is starting no longer drops your first prompt, and the session no longer keeps running with the other mode's tools.
+- Disabled rules stay disabled.
+- Starting a command no longer moves keyboard focus into the terminal, so text you're typing in the chat no longer lands in the shell.
+- Cancelling a task or opening another one while Cline is asking a question no longer lets your next message get taken as the answer to the old question.
+- A turn whose connection drops after the model has streamed only reasoning is now retried instead of ending the task.
+- Auto-compaction no longer runs for models with an unknown context limit, and it no longer runs again every few tool calls after the first compaction.
+- `ask_question`: the model keeps going after you pick an option, and empty answers are rejected.
+- `run_commands` with an empty command list now returns an error instead of a silent success. On PowerShell, the tool tells the model how quote escaping works and to confirm recursive deletes first.
+- Task header badges wrap instead of hiding the close button, the GitHub connection check no longer flashes a loading indicator, and the Local/Cloud toggle's padding is fixed.
+
 ## [4.1.25]
 
 ### Added
