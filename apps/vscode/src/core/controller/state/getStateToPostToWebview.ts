@@ -49,7 +49,7 @@ export async function getStateToPostToWebview(controller: {
 	const mcpMarketplaceEnabled = stateManager.getGlobalStateKey("mcpMarketplaceEnabled")
 	const mcpDisplayMode = stateManager.getGlobalStateKey("mcpDisplayMode")
 	const telemetrySetting = stateManager.getGlobalSettingsKey("telemetrySetting")
-	const autocompleteEnabled = stateManager.getGlobalSettingsKey("autocompleteEnabled") ?? true
+	const autocompleteEnabled = stateManager.getGlobalSettingsKey("autocompleteEnabled") ?? false
 	const autocompleteShareWithChat = stateManager.getGlobalSettingsKey("autocompleteShareWithChat") ?? true
 	const autocompleteBaseUrl = stateManager.getGlobalSettingsKey("autocompleteBaseUrl")
 	const autocompleteApiKey = await stateManager.getSecretKey("autocompleteApiKey")

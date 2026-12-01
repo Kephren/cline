@@ -5,6 +5,7 @@ import { convertProtoToApiProvider } from "@shared/proto-conversions/models/api-
 import { OpenaiReasoningEffort } from "@shared/storage/types"
 import { TelemetrySetting } from "@shared/TelemetrySetting"
 import { ClineEnv } from "@/config"
+import { notifyAutocompleteConfigChanged } from "@/hosts/vscode/autocomplete/autocompleteConfig"
 import { McpDisplayMode } from "@/shared/McpDisplayMode"
 import { Logger } from "@/shared/services/Logger"
 import { telemetryService } from "../../../services/telemetry"
@@ -301,6 +302,18 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 
 		if (request.autocompleteThink !== undefined) {
 			controller.stateManager.setGlobalState("autocompleteThink", request.autocompleteThink)
+		}
+
+		if (
+			request.autocompleteEnabled !== undefined ||
+			request.autocompleteShareWithChat !== undefined ||
+			request.autocompleteBaseUrl !== undefined ||
+			request.autocompleteModelId !== undefined ||
+			request.autocompleteNumCtx !== undefined ||
+			request.autocompleteRequestTimeoutMs !== undefined ||
+			request.autocompleteThink !== undefined
+		) {
+			notifyAutocompleteConfigChanged()
 		}
 
 		// Post updated state to webview

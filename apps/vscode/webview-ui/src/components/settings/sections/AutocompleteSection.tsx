@@ -18,7 +18,7 @@ const COMMON_CONTEXT_PRESETS = [2048, 4096, 8192, 16384, 32768, 65536]
 
 export const AutocompleteSection = ({ renderSectionHeader }: AutocompleteSectionProps) => {
 	const {
-		autocompleteEnabled = true,
+		autocompleteEnabled = false,
 		autocompleteShareWithChat = true,
 		autocompleteBaseUrl,
 		autocompleteApiKey,

@@ -272,7 +272,7 @@ export const ExtensionStateContextProvider: React.FC<{
 	const [state, setState] = useState<ExtensionState>({
 		version: "",
 		clineMessages: [],
-		autocompleteEnabled: true,
+		autocompleteEnabled: false,
 		autocompleteShareWithChat: true,
 		autocompleteBaseUrl: undefined,
 		autocompleteApiKey: undefined,

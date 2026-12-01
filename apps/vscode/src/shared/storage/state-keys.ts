@@ -321,7 +321,7 @@ const USER_SETTINGS_FIELDS = {
 	openTelemetryLogMaxQueueSize: { default: 2048 as number | undefined },
 
 	// Autocomplete configuration
-	autocompleteEnabled: { default: true as boolean },
+	autocompleteEnabled: { default: false as boolean },
 	autocompleteShareWithChat: { default: true as boolean },
 	autocompleteBaseUrl: { default: undefined as string | undefined },
 	autocompleteModelId: { default: undefined as string | undefined },
