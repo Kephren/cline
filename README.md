@@ -2,7 +2,7 @@
   <img src="assets/icons/icon.png" width="80" alt="Cline" />
 </p>
 
-<h1 align="center">Kline — Cline, Now With More K</h1>
+<h1 align="center">Cline, Now With More K</h1>
 
 <p align="center">
   <strong>The open-source coding agent in your IDE, terminal, and desktop — supercharged for local LLM &amp; Ollama power users.</strong>
