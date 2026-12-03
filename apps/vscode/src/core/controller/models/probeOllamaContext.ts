@@ -9,12 +9,18 @@ interface OllamaPsModel {
 	model?: string
 	size?: number
 	size_vram?: number
+	context_length?: number
 }
+
+// ~512-token prompt so llama.cpp allocates and executes a full num_batch=512 prefill
+// compute graph during probing rather than a 1-token forward pass that hides peak VRAM usage.
+const PROBE_BATCH_PROMPT = "The quick brown fox jumps over the lazy dog. ".repeat(48).trim()
 
 /**
  * Tests if a specified context window fits 100% on the GPU for an Ollama model.
- * Issues an /api/generate probe request with prompt: "hi" and options: { num_ctx, num_predict: 1 },
- * then inspects /api/ps to verify whether size_vram == size (100% GPU offload).
+ * Issues an /api/generate probe request exercising a full num_batch=512 prefill with
+ * options: { num_ctx, num_predict: 1, num_batch: 512, ...num_gpu }, then inspects /api/ps
+ * to verify both size_vram >= size (100% GPU offload) and that context_length honored num_ctx.
  *
  * @param controller The controller instance
  * @param request ProbeOllamaContextRequest containing baseUrl, modelName, and contextWindow
@@ -67,27 +73,56 @@ export async function probeOllamaContext(
 		}
 
 		const axiosConfig = getOllamaAxiosSettings()
+		const requestedNumCtx = Math.max(512, contextWindow)
 
-		// Probe Ollama by engaging the model API with the simplest prompt ("hi") and num_predict: 1.
+		// Match the user's configured num_gpu offload setting so the probe reflects real chat VRAM usage
+		const configuredNumGpu = controller?.stateManager?.getGlobalSettingsKey?.("ollamaNumGpu")
+		const probeOptions: Record<string, number> = {
+			num_ctx: requestedNumCtx,
+			num_predict: 1,
+			num_batch: 512,
+			...(typeof configuredNumGpu === "number" && Number.isFinite(configuredNumGpu) && configuredNumGpu >= 0
+				? { num_gpu: Math.floor(configuredNumGpu) }
+				: {}),
+		}
+
+		// Probe Ollama with a ~512-token prompt and num_predict: 1 to exercise full prefill compute buffers.
 		// keep_alive: "5m" keeps the model in memory so /api/ps can inspect its VRAM allocation.
-		await axios.post(
+		const generateResponse = await axios.post(
 			`${normalizedBaseUrl}/api/generate`,
 			{
 				model: modelName,
-				prompt: "hi",
+				prompt: PROBE_BATCH_PROMPT,
 				stream: false,
 				keep_alive: "5m",
-				options: {
-					num_ctx: Math.max(512, contextWindow),
-					num_predict: 1,
-					num_batch: 512,
-				},
+				options: probeOptions,
 			},
 			{
 				...axiosConfig,
 				timeout: 60000,
 			},
 		)
+
+		// Some Ollama versions / reverse proxies return HTTP 200 with an error field in JSON
+		const bodyError = (generateResponse?.data as { error?: string } | undefined)?.error
+		if (typeof bodyError === "string" && bodyError.trim().length > 0) {
+			if (isOllamaMemoryOrCapacityError(bodyError)) {
+				return ProbeOllamaContextResponse.create({
+					success: true,
+					fitsOnGpu: false,
+					gpuPercent: 0,
+					cpuPercent: 100,
+					error: "",
+				})
+			}
+			return ProbeOllamaContextResponse.create({
+				success: false,
+				fitsOnGpu: false,
+				gpuPercent: 0,
+				cpuPercent: 100,
+				error: bodyError,
+			})
+		}
 
 		// Inspect memory distribution in /api/ps
 		const psResponse = await axios.get(`${normalizedBaseUrl}/api/ps`, axiosConfig).catch(() => null)
@@ -114,8 +149,12 @@ export async function probeOllamaContext(
 
 		const size = Number(activeModel.size || 0)
 		const sizeVram = Number(activeModel.size_vram || 0)
-		const fitsOnGpu = size > 0 && sizeVram > 0 && sizeVram >= size
-		const gpuPercent = size > 0 ? (fitsOnGpu ? 100 : Math.min(99, Math.floor((sizeVram / size) * 100))) : 0
+		const allocatedContext = Number(activeModel.context_length || 0)
+		// If Ollama reports context_length and silently clamped it below requestedNumCtx,
+		// the requested context did not actually fit/allocate as requested.
+		const contextHonored = allocatedContext <= 0 || allocatedContext >= requestedNumCtx
+		const fitsOnGpu = size > 0 && sizeVram > 0 && sizeVram >= size && contextHonored
+		const gpuPercent = size > 0 ? (sizeVram >= size ? 100 : Math.min(99, Math.floor((sizeVram / size) * 100))) : 0
 		const cpuPercent = 100 - gpuPercent
 
 		return ProbeOllamaContextResponse.create({

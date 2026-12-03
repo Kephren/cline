@@ -200,4 +200,42 @@ describe("runOllamaAutotune", () => {
 		// Must find maximum context in 4K steps that fits (16384)
 		expect(result.optimalContextSize).toBe(16384)
 	})
+
+	it("applies vramHeadroomPercent backoff when VRAM-bound, but not when full maxContextSize fits", async () => {
+		// VRAM-bound case: native limit 262144, raw probe fits up to 147456 (144K)
+		const vramBoundProbe = vi.fn(async (ctx: number): Promise<AutotuneProbeResult> => {
+			const fits = ctx <= 147456
+			return { success: true, fitsOnGpu: fits, gpuPercent: fits ? 100 : 80 }
+		})
+
+		const boundResult = await runOllamaAutotune({
+			initialContextSize: 262144,
+			maxContextSize: 262144,
+			probeFn: vramBoundProbe,
+			minContextSize: 4096,
+			minStepSize: 4096,
+			vramHeadroomPercent: 12,
+		})
+		expect(boundResult.achievedAllGpu).toBe(true)
+		// 147456 - ceil(147456 * 0.12 / 4096)*4096 = 147456 - 20480 = 126976 (124K)
+		expect(boundResult.optimalContextSize).toBe(126976)
+
+		// Non-VRAM-bound case: full native 65536 fits on GPU — no backoff should be applied
+		const fullFitProbe = vi.fn(async (): Promise<AutotuneProbeResult> => ({
+			success: true,
+			fitsOnGpu: true,
+			gpuPercent: 100,
+		}))
+
+		const fullResult = await runOllamaAutotune({
+			initialContextSize: 65536,
+			maxContextSize: 65536,
+			probeFn: fullFitProbe,
+			minContextSize: 4096,
+			minStepSize: 4096,
+			vramHeadroomPercent: 12,
+		})
+		expect(fullResult.achievedAllGpu).toBe(true)
+		expect(fullResult.optimalContextSize).toBe(65536)
+	})
 })

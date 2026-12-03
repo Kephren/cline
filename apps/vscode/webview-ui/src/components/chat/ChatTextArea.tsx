@@ -2327,6 +2327,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 					initialAdjustment: 4096,
 					minContextSize: 4096,
 					minStepSize: 4096,
+					vramHeadroomPercent: 12,
 					onBeforeProbe: (testCtx) => {
 						setAutotuneButtonStatus(`Testing ${formatContextSizeLabel(testCtx)}...`)
 					},
@@ -2350,6 +2351,13 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 				const autotunedSize = findLargestFittingContextSize(result.optimalContextSize)
 				if (autotunedSize > 0) {
+					// If the last binary-search probe was a failing/larger size, probe the final safe
+					// autotunedSize once so Ollama is left cleanly loaded in VRAM at the tuned context.
+					const lastProbed = result.steps[result.steps.length - 1]?.testingContext
+					if (lastProbed !== autotunedSize) {
+						setAutotuneButtonStatus(`Applying ${formatContextSizeLabel(autotunedSize)}...`)
+						await probeFn(autotunedSize).catch(() => null)
+					}
 					await handleContextSizeSelect(autotunedSize)
 				}
 

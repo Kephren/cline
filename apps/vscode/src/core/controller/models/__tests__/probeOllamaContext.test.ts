@@ -53,16 +53,16 @@ describe("probeOllamaContext", () => {
 		// Verify axios calls
 		expect(axiosPost.calledOnce).toBe(true)
 		expect(axiosPost.firstCall.args[0]).toBe("http://localhost:11434/api/generate")
-		expect(axiosPost.firstCall.args[1]).toEqual({
-			model: "llama3:8b",
-			prompt: "hi",
-			stream: false,
-			keep_alive: "5m",
-			options: {
-				num_ctx: 16384,
-				num_predict: 1,
-				num_batch: 512,
-			},
+		const payload = axiosPost.firstCall.args[1]
+		expect(payload.model).toBe("llama3:8b")
+		expect(typeof payload.prompt).toBe("string")
+		expect(payload.prompt.length).toBeGreaterThan(500)
+		expect(payload.stream).toBe(false)
+		expect(payload.keep_alive).toBe("5m")
+		expect(payload.options).toEqual({
+			num_ctx: 16384,
+			num_predict: 1,
+			num_batch: 512,
 		})
 
 		expect(axiosGet.calledOnce).toBe(true)
@@ -212,5 +212,69 @@ describe("probeOllamaContext", () => {
 		expect(res.success).toBe(true)
 		expect(res.fitsOnGpu).toBe(false)
 		expect(res.gpuPercent).toBe(0)
+	})
+
+	it("reports fitsOnGpu false when /api/ps shows Ollama clamped context_length below requested num_ctx", async () => {
+		axiosPost.resolves({ data: {} })
+		axiosGet.resolves({
+			data: {
+				models: [
+					{
+						name: "qwen2.5-coder:32b",
+						size: 20000000000,
+						size_vram: 20000000000,
+						context_length: 118784,
+					},
+				],
+			},
+		})
+
+		const req = ProbeOllamaContextRequest.create({
+			baseUrl: "http://localhost:11434",
+			modelName: "qwen2.5-coder:32b",
+			contextWindow: 147456,
+		})
+		const res = await probeOllamaContext(mockController, req)
+		expect(res.success).toBe(true)
+		expect(res.fitsOnGpu).toBe(false)
+	})
+
+	it("handles HTTP 200 JSON error body indicating OOM as fitsOnGpu false", async () => {
+		axiosPost.resolves({ data: { error: "CUDA out of memory" } })
+
+		const req = ProbeOllamaContextRequest.create({
+			baseUrl: "http://localhost:11434",
+			modelName: "qwen2.5-coder:32b",
+			contextWindow: 147456,
+		})
+		const res = await probeOllamaContext(mockController, req)
+		expect(res.success).toBe(true)
+		expect(res.fitsOnGpu).toBe(false)
+		expect(axiosGet.called).toBe(false)
+	})
+
+	it("forwards configured ollamaNumGpu from controller stateManager during probe", async () => {
+		axiosPost.resolves({ data: {} })
+		axiosGet.resolves({
+			data: {
+				models: [{ name: "qwen2.5-coder:32b", size: 1000, size_vram: 1000, context_length: 65536 }],
+			},
+		})
+
+		const controllerWithNumGpu = {
+			stateManager: {
+				getGlobalSettingsKey: (key: string) => (key === "ollamaNumGpu" ? 99 : undefined),
+			},
+		} as unknown as Controller
+
+		const req = ProbeOllamaContextRequest.create({
+			baseUrl: "http://localhost:11434",
+			modelName: "qwen2.5-coder:32b",
+			contextWindow: 65536,
+		})
+		const res = await probeOllamaContext(controllerWithNumGpu, req)
+		expect(res.success).toBe(true)
+		expect(res.fitsOnGpu).toBe(true)
+		expect(axiosPost.firstCall.args[1].options.num_gpu).toBe(99)
 	})
 })

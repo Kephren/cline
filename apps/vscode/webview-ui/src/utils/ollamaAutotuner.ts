@@ -27,6 +27,12 @@ export interface AutotuneOptions {
 	maxContextSize?: number
 	minContextSize?: number
 	minStepSize?: number
+	/**
+	 * Optional percentage of VRAM safety headroom (0-50) to back off from the razor-edge
+	 * maximum context when the model is VRAM-bound (i.e. did not reach maxContextSize).
+	 * Prevents real-world OOMs from KV cache / compute graph overhead during large prompts.
+	 */
+	vramHeadroomPercent?: number
 	signal?: AbortSignal
 }
 
@@ -60,6 +66,7 @@ export async function runOllamaAutotune({
 	maxContextSize,
 	minContextSize = 4096,
 	minStepSize = 4096,
+	vramHeadroomPercent = 0,
 	signal,
 }: AutotuneOptions): Promise<AutotuneResult> {
 	const stepUnit = Math.max(1, minStepSize)
@@ -67,9 +74,12 @@ export async function runOllamaAutotune({
 
 	// Align minContextSize and target context size to stepUnit
 	const alignedMin = Math.max(stepUnit, Math.floor(minContextSize / stepUnit) * stepUnit)
+	const alignedMax =
+		maxContextSize && maxContextSize > 0
+			? Math.max(alignedMin, Math.floor(maxContextSize / stepUnit) * stepUnit)
+			: undefined
 	let targetContext = Math.max(alignedMin, Math.floor(initialContextSize / stepUnit) * stepUnit)
-	if (maxContextSize && maxContextSize > 0) {
-		const alignedMax = Math.max(alignedMin, Math.floor(maxContextSize / stepUnit) * stepUnit)
+	if (alignedMax !== undefined) {
 		targetContext = Math.min(alignedMax, targetContext)
 	}
 
@@ -166,7 +176,17 @@ export async function runOllamaAutotune({
 	}
 
 	const achievedAllGpu = bestFit > 0
-	const optimalContextSize = achievedAllGpu ? bestFit : alignedMin
+	let optimalContextSize = achievedAllGpu ? bestFit : alignedMin
+
+	// When VRAM-bound (bestFit < alignedMax), back off by vramHeadroomPercent (minimum 1 stepUnit)
+	// so real chat inference has headroom for prompt prefill compute buffers and KV cache growth.
+	const isVramBound = alignedMax === undefined || bestFit < alignedMax
+	if (achievedAllGpu && isVramBound && vramHeadroomPercent > 0 && optimalContextSize > alignedMin) {
+		const clampedPercent = Math.min(50, Math.max(0, vramHeadroomPercent))
+		const reduction = Math.max(stepUnit, Math.ceil((optimalContextSize * (clampedPercent / 100)) / stepUnit) * stepUnit)
+		optimalContextSize = Math.max(alignedMin, optimalContextSize - reduction)
+	}
+
 	const message = achievedAllGpu
 		? `Optimal context size: ${optimalContextSize.toLocaleString()} tokens fits 100% on GPU.`
 		: `Model weights exceed available VRAM even at minimum context size of ${alignedMin}.`
