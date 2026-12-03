@@ -79,16 +79,34 @@ export class SdkProviderChangeCoordinator {
 		const providerChanged = previousProvider !== nextProvider
 		const modelChanged = previousModel !== nextModel
 		const contextChanged = previous.ollamaApiOptionsCtxNum !== next.ollamaApiOptionsCtxNum
-		const ollamaReasoningChanged =
-			(previousProvider === "ollama" || nextProvider === "ollama") &&
-			previous.ollamaReasoning !== next.ollamaReasoning
+		const isOllama = previousProvider === "ollama" || nextProvider === "ollama"
+		const ollamaReasoningChanged = isOllama && previous.ollamaReasoning !== next.ollamaReasoning
+		const ollamaOptionsChanged =
+			isOllama &&
+			(previous.ollamaBaseUrl !== next.ollamaBaseUrl ||
+				previous.ollamaTemperature !== next.ollamaTemperature ||
+				previous.ollamaMinP !== next.ollamaMinP ||
+				previous.ollamaTopP !== next.ollamaTopP ||
+				previous.ollamaTopK !== next.ollamaTopK ||
+				previous.ollamaRepeatPenalty !== next.ollamaRepeatPenalty ||
+				previous.ollamaNumPredict !== next.ollamaNumPredict ||
+				previous.ollamaNumGpu !== next.ollamaNumGpu ||
+				previous.ollamaSeedEnabled !== next.ollamaSeedEnabled ||
+				previous.ollamaSeedValue !== next.ollamaSeedValue)
 
 		const currentTemperature = nextProvider ? resolveActiveTemperature(nextProvider, mode, nextModel) : undefined
 		const temperatureChanged =
 			this.lastActiveTemperature !== undefined && this.lastActiveTemperature !== currentTemperature
 		this.lastActiveTemperature = currentTemperature
 
-		if (!providerChanged && !modelChanged && !contextChanged && !temperatureChanged && !ollamaReasoningChanged) {
+		if (
+			!providerChanged &&
+			!modelChanged &&
+			!contextChanged &&
+			!temperatureChanged &&
+			!ollamaReasoningChanged &&
+			!ollamaOptionsChanged
+		) {
 			return
 		}
 

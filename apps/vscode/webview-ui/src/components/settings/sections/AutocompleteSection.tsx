@@ -220,8 +220,8 @@ export const AutocompleteSection = ({ renderSectionHeader }: AutocompleteSection
 				? Number.parseInt(apiConfiguration.ollamaApiOptionsCtxNum, 10)
 				: undefined) ||
 			apiConfiguration?.ollamaTunedContextSize ||
-			4096
-		const chatTimeout = apiConfiguration?.requestTimeoutMs || 5000
+			65536
+		const chatTimeout = apiConfiguration?.requestTimeoutMs || 20000
 		const chatThink = apiConfiguration?.ollamaReasoning ?? false
 
 		updateSetting("autocompleteShareWithChat", false)
@@ -422,7 +422,7 @@ export const AutocompleteSection = ({ renderSectionHeader }: AutocompleteSection
 							<label className="block text-xs font-semibold mb-1">Request Timeout (ms)</label>
 							<VSCodeTextField
 								value={autocompleteRequestTimeoutMs ? String(autocompleteRequestTimeoutMs) : ""}
-								placeholder="Default: 5000"
+								placeholder="Default: 20000"
 								onInput={(e: any) => {
 									const val = Number.parseInt(e.target.value, 10)
 									updateSetting(
@@ -457,15 +457,19 @@ export const AutocompleteSection = ({ renderSectionHeader }: AutocompleteSection
 						{/* GPU/CPU Ratio Badge */}
 						{(() => {
 							const isRunning = ollamaStatus.isRunning
-							const gpuPercent = isRunning ? ollamaStatus.gpuPercent : 100
+							const gpuPercent = isRunning ? ollamaStatus.gpuPercent : 0
 							const vramBytes = Number(ollamaStatus.sizeVram || 0)
 							const vramGb = vramBytes > 0 ? (vramBytes / (1024 * 1024 * 1024)).toFixed(1) : null
 
-							let ratioBg = "#544120"
-							if (gpuPercent >= 100) {
-								ratioBg = "#223b2d"
-							} else if (gpuPercent <= 0) {
-								ratioBg = "#522b2b"
+							let ratioBg = "#3a3d41"
+							if (isRunning) {
+								if (gpuPercent >= 100) {
+									ratioBg = "#223b2d"
+								} else if (gpuPercent <= 0) {
+									ratioBg = "#522b2b"
+								} else {
+									ratioBg = "#544120"
+								}
 							}
 
 							return (
@@ -476,13 +480,13 @@ export const AutocompleteSection = ({ renderSectionHeader }: AutocompleteSection
 									title={
 										isRunning
 											? `Ollama Active Model: ${ollamaStatus.modelName || effectiveModelId}\nVRAM: ${(Number(ollamaStatus.sizeVram) / (1024 * 1024 * 1024)).toFixed(2)} GB / ${(Number(ollamaStatus.size) / (1024 * 1024 * 1024)).toFixed(2)} GB (${ollamaStatus.gpuPercent}% GPU / ${ollamaStatus.cpuPercent}% CPU)`
-											: "Ollama: Ready / Idle (loads weights into VRAM on generation)"
+											: "Ollama: Idle (no model currently loaded in VRAM)"
 									}>
 									<CpuIcon size={12} />
 									<span>
 										{isRunning
 											? `GPU: ${ollamaStatus.gpuPercent}%${vramGb ? ` (${vramGb} GB)` : ""}`
-											: "GPU: 100% (Idle)"}
+											: "GPU: Idle"}
 									</span>
 								</div>
 							)
@@ -512,7 +516,7 @@ export const AutocompleteSection = ({ renderSectionHeader }: AutocompleteSection
 							data-testid="ollama-preload-button"
 							disabled={isPreloading || !effectiveModelId}
 							onClick={handlePreload}
-							title="Preload Model: Issue lightweight request with keep_alive: 30m to warm up weights and KV cache in VRAM"
+							title="Preload Model: Issue lightweight request with keep_alive: -1 (infinite) to warm up weights and KV cache in VRAM"
 							type="button">
 							<ZapIcon className={isPreloading ? "animate-spin text-amber-400" : "text-amber-400"} size={12} />
 							<span>{isPreloading ? "Preloading..." : preloadStatus ? preloadStatus : "Preload"}</span>

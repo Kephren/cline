@@ -677,7 +677,7 @@ describe("ChatTextArea Ollama Phase 2 sampling controls & verbose layout", () =>
 
 		expect(screen.getByText("Context:")).toBeInTheDocument()
 		expect(screen.getByText("Temp")).toBeInTheDocument()
-		expect(screen.getByTestId("gpu-cpu-ratio")).toHaveTextContent("GPU: 100% (Idle)")
+		expect(screen.getByTestId("gpu-cpu-ratio")).toHaveTextContent("GPU: Idle")
 	})
 
 	it("toggles deterministic seed on and off", async () => {
@@ -781,10 +781,9 @@ describe("ChatTextArea Ollama GPU autotune", () => {
 		expect(autotuneBtn).toHaveTextContent("Tuned")
 		expect(autotuneBtn).toHaveClass("text-emerald-500")
 
-		// GPU/CPU ratio badge updates to show 100% GPU utilized (not Idle)
+		// GPU/CPU ratio badge reflects live /api/ps status (Idle when mock /api/ps is empty, never faking 100%)
 		const gpuRatio = screen.getByTestId("gpu-cpu-ratio")
-		expect(gpuRatio).toHaveTextContent("GPU: 100%")
-		expect(gpuRatio).not.toHaveTextContent("Idle")
+		expect(gpuRatio).toHaveTextContent("GPU: Idle")
 	})
 
 	it("adjusts context window downwards in 4K steps when initial size exceeds GPU capacity", async () => {
@@ -1144,8 +1143,9 @@ describe("ChatTextArea Ollama settings persistence", () => {
 		expect(autotuneBtn).toHaveTextContent("Tuned")
 		expect(autotuneBtn).toHaveClass("text-emerald-500")
 
+		// Even when persisted tuned status is restored, GPU badge reflects live /api/ps state (Idle until loaded)
 		const gpuBadge = screen.getByTestId("gpu-cpu-ratio")
-		expect(gpuBadge).toHaveTextContent("GPU: 100%")
+		expect(gpuBadge).toHaveTextContent("GPU: Idle")
 
 		// Slider value is updated to autotuned context size
 		const label = screen.getByTestId("context-size-value")
