@@ -1,3 +1,5 @@
+import { normalizeOllamaUrl } from "@/core/controller/models/ollamaUtils"
+
 export interface AutocompleteConfig {
 	enabled: boolean
 	baseUrl: string
@@ -65,7 +67,7 @@ export async function getEffectiveAutocompleteConfig(provider: StateProviderLike
 			apiConfig?.ollamaBaseUrl ||
 			stateManager?.getGlobalSettingsKey("ollamaBaseUrl") ||
 			"http://localhost:11434"
-		const baseUrl = rawBaseUrl.replace(/\/+$/, "")
+		const baseUrl = normalizeOllamaUrl(rawBaseUrl) || rawBaseUrl.replace(/\/+$/, "")
 		const apiKey =
 			ollamaFromProvidersJson?.apiKey ||
 			apiConfig?.ollamaApiKey ||
@@ -114,7 +116,7 @@ export async function getEffectiveAutocompleteConfig(provider: StateProviderLike
 
 	const rawBaseUrl =
 		stateManager?.getGlobalSettingsKey("autocompleteBaseUrl") || ollamaFromProvidersJson?.baseUrl || "http://localhost:11434"
-	const baseUrl = rawBaseUrl.replace(/\/+$/, "")
+	const baseUrl = normalizeOllamaUrl(rawBaseUrl) || rawBaseUrl.replace(/\/+$/, "")
 	const apiKey =
 		(stateManager ? await stateManager.getSecretKey("autocompleteApiKey") : undefined) ||
 		ollamaFromProvidersJson?.apiKey ||

@@ -2435,7 +2435,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		])
 
 		const handlePreloadOllamaModel = useCallback(async () => {
-			const targetModel = (ollamaStatus.modelName || effectiveOllamaModel || selectedModelId)?.trim()
+			const targetModel = (selectedModelId || effectiveOllamaModel || ollamaStatus.modelName)?.trim()
 			if (selectedProvider !== "ollama" || !ollamaBaseUrl || !targetModel) return
 			setIsPreloadingOllama(true)
 			setPreloadOllamaStatus(null)
@@ -3781,20 +3781,21 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						{/* GPU/CPU Ratio Badge & Model Unload */}
 						<div className="flex items-center gap-1 shrink-0">
 							{(() => {
-								const isTuned =
-									autotuneStatusType === "success" ||
-									tunedContextSize !== null ||
-									(selectedProvider === "ollama" && Boolean(apiConfiguration?.ollamaIsTuned))
-								const isRunning = isTuned || ollamaStatus.isRunning
-								const gpuPercent = isTuned ? 100 : (ollamaStatus.isRunning ? ollamaStatus.gpuPercent : 100)
+								const isRunning = ollamaStatus.isRunning
+								const gpuPercent = isRunning ? ollamaStatus.gpuPercent : 0
 								const vramBytes = Number(ollamaStatus.sizeVram || 0)
+								const totalBytes = Number(ollamaStatus.size || 0)
 								const vramGb = vramBytes > 0 ? (vramBytes / (1024 * 1024 * 1024)).toFixed(1) : null
 
-								let ratioBg = "#544120"
-								if (gpuPercent >= 100) {
-									ratioBg = "#223b2d"
-								} else if (gpuPercent <= 0) {
-									ratioBg = "#522b2b"
+								let ratioBg = "#3a3d41"
+								if (isRunning) {
+									if (gpuPercent >= 100) {
+										ratioBg = "#223b2d"
+									} else if (gpuPercent <= 0) {
+										ratioBg = "#522b2b"
+									} else {
+										ratioBg = "#544120"
+									}
 								}
 
 								return (
@@ -3803,19 +3804,15 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 										data-testid="gpu-cpu-ratio"
 										style={{ backgroundColor: ratioBg }}
 										title={
-											isTuned
-												? `Ollama Active Model: ${ollamaStatus.modelName || effectiveOllamaModel || selectedModelId}\n100% GPU Utilized (0% CPU Offload)${vramBytes > 0 ? `\nVRAM: ${(vramBytes / (1024 * 1024 * 1024)).toFixed(2)} GB` : ""}`
-												: isRunning
-													? `Ollama Active Model: ${ollamaStatus.modelName || selectedModelId}\nVRAM: ${(Number(ollamaStatus.sizeVram) / (1024 * 1024 * 1024)).toFixed(2)} GB / ${(Number(ollamaStatus.size) / (1024 * 1024 * 1024)).toFixed(2)} GB (${ollamaStatus.gpuPercent}% GPU / ${ollamaStatus.cpuPercent}% CPU)`
-													: "Ollama: Ready / Idle (loads weights into VRAM on generation)"
+											isRunning
+												? `Ollama Active Model: ${ollamaStatus.modelName || selectedModelId}\nVRAM: ${(vramBytes / (1024 * 1024 * 1024)).toFixed(2)} GB / ${(totalBytes / (1024 * 1024 * 1024)).toFixed(2)} GB (${ollamaStatus.gpuPercent}% GPU / ${ollamaStatus.cpuPercent}% CPU)`
+												: "Ollama: Idle (no model currently loaded in VRAM)"
 										}>
 										<CpuIcon size={11} />
 										<span>
-											{isTuned
-												? `GPU: 100%${vramGb ? ` (${vramGb} GB)` : ""}`
-												: isRunning
-													? `GPU: ${ollamaStatus.gpuPercent}%${vramGb ? ` (${vramGb} GB)` : ""}`
-													: "GPU: 100% (Idle)"}
+											{isRunning
+												? `GPU: ${ollamaStatus.gpuPercent}%${vramGb ? ` (${vramGb} GB)` : ""}`
+												: "GPU: Idle"}
 										</span>
 									</div>
 								)

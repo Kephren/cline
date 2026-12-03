@@ -3,7 +3,7 @@ import { OllamaModelStatusResponse } from "@shared/proto/cline/models"
 import axios from "axios"
 import { parseProviderId } from "@/sdk/model-catalog/provider-id"
 import { Controller } from ".."
-import { getOllamaAxiosSettings, normalizeOllamaUrl } from "./ollamaUtils"
+import { findMatchingOllamaModel, getOllamaAxiosSettings, normalizeOllamaUrl } from "./ollamaUtils"
 
 /**
  * Fetches running model status from Ollama (/api/ps)
@@ -31,7 +31,21 @@ export async function getOllamaModelStatus(controller: Controller, request: Stri
 			return OllamaModelStatusResponse.create({ isRunning: false })
 		}
 
-		const activeModel = models[0]
+		// When multiple models are loaded in Ollama (e.g. chat + autocomplete/embedding),
+		// prefer the currently configured chat Ollama model rather than blindly taking models[0].
+		let targetModelName: string | undefined
+		try {
+			const apiConfig = controller?.stateManager?.getApiConfiguration?.()
+			const mode = controller?.stateManager?.getGlobalSettingsKey?.("mode") || "act"
+			targetModelName =
+				(mode === "plan" ? apiConfig?.planModeOllamaModelId : apiConfig?.actModeOllamaModelId) ||
+				apiConfig?.actModeOllamaModelId ||
+				apiConfig?.planModeOllamaModelId
+		} catch {
+			// Ignore if stateManager is unavailable in tests
+		}
+
+		const activeModel = (targetModelName ? findMatchingOllamaModel(models, targetModelName) : undefined) || models[0]
 		const size = Number(activeModel.size || 0)
 		const sizeVram = Number(activeModel.size_vram || 0)
 

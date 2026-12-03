@@ -43,14 +43,10 @@ export async function commitModelSelection(
 			const temp = selection.overrides?.temperature ?? resolved?.modelInfo?.temperature
 			if (typeof temp === "number" && Number.isFinite(temp)) {
 				updates.ollamaTemperature = temp
-			} else {
-				updates.ollamaTemperature = undefined
 			}
 			const reasoning = selection.overrides?.supportsReasoning ?? resolved?.modelInfo?.supportsReasoning
 			if (typeof reasoning === "boolean") {
 				updates.ollamaReasoning = reasoning
-			} else {
-				updates.ollamaReasoning = undefined
 			}
 		}
 		controller.stateManager.setGlobalStateBatch(updates)
