@@ -290,8 +290,8 @@ message Settings {
   optional OpenRouterModelInfo act_mode_cline_pass_model_info = 186;
   optional bool cloud_sessions_enabled = 188;
   optional string open_telemetry_traces_exporter = 189;
-  optional int32 ollama_temperature = 190;
-  optional int32 ollama_min_p = 191;
+  optional double ollama_temperature = 190;
+  optional double ollama_min_p = 191;
   optional bool ollama_seed_enabled = 192;
   optional int32 ollama_seed_value = 193;
   optional bool ollama_reasoning = 194;
@@ -300,9 +300,9 @@ message Settings {
   optional string ollama_tuned_model = 197;
   optional int32 ollama_num_predict = 198;
   optional int32 ollama_num_gpu = 199;
-  optional int32 ollama_top_p = 200;
+  optional double ollama_top_p = 200;
   optional int32 ollama_top_k = 201;
-  optional int32 ollama_repeat_penalty = 202;
+  optional double ollama_repeat_penalty = 202;
   optional bool autocomplete_enabled = 203;
   optional bool autocomplete_share_with_chat = 204;
   optional string autocomplete_base_url = 205;

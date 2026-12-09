@@ -123,3 +123,83 @@ async function expectEndpoint(
 		expect(body.messages).toBeUndefined();
 	}
 }
+
+describe("core agent Ollama native options end-to-end wire contract", () => {
+	it("forwards all Ollama modelInfo options and thinking flag into POST /api/chat JSON body", async () => {
+		const fetchMock = vi.fn(
+			async (_input: Parameters<typeof fetch>[0], _init?: RequestInit) =>
+				Response.json(
+					{ error: "Wire test stopped at the network boundary" },
+					{ status: 400 },
+				),
+		);
+
+		const model = createAgentModelFromConfig(
+			{
+				providerId: "ollama",
+				modelId: "qwen2.5-coder:32b",
+				baseUrl: "http://127.0.0.1:11434",
+				temperature: 0.3,
+				thinking: false,
+				providerConfig: {
+					providerId: "ollama",
+					modelId: "qwen2.5-coder:32b",
+					baseUrl: "http://127.0.0.1:11434",
+					fetch: fetchMock,
+					modelInfo: {
+						id: "qwen2.5-coder:32b",
+						name: "qwen2.5-coder:32b",
+						contextWindow: 65536,
+						temperature: 0.3,
+						minP: 0.05,
+						topP: 0.92,
+						topK: 45,
+						repeatPenalty: 1.15,
+						seed: 42,
+						numPredict: 2048,
+						numGpu: 99,
+					} as unknown as ModelInfo,
+				},
+				systemPrompt: "",
+				tools: [],
+			},
+			{ debug: vi.fn(), log: vi.fn(), error: vi.fn() },
+		);
+
+		for await (const _event of await model.stream({
+			messages: [
+				{
+					id: "ollama-wire-msg",
+					createdAt: 0,
+					role: "user",
+					content: [{ type: "text", text: "Hello Ollama" }],
+				},
+			],
+			tools: [],
+			options: {
+				thinking: false,
+			},
+		})) {
+			// consume stream
+		}
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(String(url)).toBe("http://127.0.0.1:11434/api/chat");
+		const body = JSON.parse(String(init?.body));
+		expect(body.model).toBe("qwen2.5-coder:32b");
+		expect(body.think).toBe(false);
+		expect(body.options).toEqual({
+			num_ctx: 65536,
+			num_batch: 512,
+			temperature: 0.3,
+			min_p: 0.05,
+			top_p: 0.92,
+			top_k: 45,
+			repeat_penalty: 1.15,
+			seed: 42,
+			num_predict: 2048,
+			num_gpu: 99,
+		});
+	});
+});

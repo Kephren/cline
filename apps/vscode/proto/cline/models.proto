@@ -533,6 +533,8 @@ message ModelsApiOptions {
   optional double ollama_top_p = 53;
   optional int64 ollama_top_k = 54;
   optional double ollama_repeat_penalty = 55;
+  optional int64 ollama_num_predict = 56;
+  optional int64 ollama_num_gpu = 57;
 
   // Plan mode configurations
   optional string plan_mode_api_provider = 100;

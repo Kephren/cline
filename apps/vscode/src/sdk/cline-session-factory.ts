@@ -755,6 +755,9 @@ type OllamaProviderConfig = {
 		contextWindow: number
 		temperature?: number
 		minP?: number
+		topP?: number
+		topK?: number
+		repeatPenalty?: number
 		seed?: number
 		numPredict?: number
 		numGpu?: number
@@ -799,8 +802,8 @@ export function resolveOllamaProviderConfig(
 		nonNegativeFiniteNumber(selection?.overrides?.temperature) ??
 		nonNegativeFiniteNumber(selection?.modelInfo?.temperature)
 	const temperature =
-		overrideTemperature ??
-		(typeof config.ollamaTemperature === "number" && config.ollamaTemperature >= 0 ? config.ollamaTemperature : undefined)
+		(typeof config.ollamaTemperature === "number" && config.ollamaTemperature >= 0 ? config.ollamaTemperature : undefined) ??
+		overrideTemperature
 	const minP = typeof config.ollamaMinP === "number" && config.ollamaMinP > 0 ? config.ollamaMinP : undefined
 	const topP = typeof config.ollamaTopP === "number" && config.ollamaTopP > 0 ? config.ollamaTopP : undefined
 	const topK = typeof config.ollamaTopK === "number" && config.ollamaTopK >= 0 ? config.ollamaTopK : undefined

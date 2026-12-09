@@ -509,6 +509,15 @@ const ollamaNativeOptionsRule: ProviderOptionRule = {
 					: 512,
 		};
 
+		const temperature =
+			requestMeta.temperature ??
+			input.request.temperature ??
+			modelAny.temperature ??
+			configOptions.temperature;
+		if (typeof temperature === "number" && Number.isFinite(temperature) && temperature >= 0) {
+			nativeOptions.temperature = temperature;
+		}
+
 		const seed = requestMeta.seed ?? modelAny.seed ?? configOptions.seed;
 		if (typeof seed === "number" && Number.isFinite(seed) && seed >= 0) {
 			nativeOptions.seed = Math.floor(seed);
