@@ -104,9 +104,9 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 					modelName: targetModel,
 					contextWindow: Number.isFinite(ollamaNumCtx) && ollamaNumCtx > 0 ? ollamaNumCtx : 0,
 					numGpu:
-						typeof apiConfiguration?.ollamaNumGpu === "number"
+						typeof apiConfiguration?.ollamaNumGpu === "number" && apiConfiguration.ollamaNumGpu >= 0
 							? apiConfiguration.ollamaNumGpu
-							: 99,
+							: undefined,
 					numPredict:
 						typeof apiConfiguration?.ollamaNumPredict === "number"
 							? apiConfiguration.ollamaNumPredict
@@ -487,38 +487,70 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 					{/* GPU Offload Layers (num_gpu) */}
 					<div className="flex flex-col gap-1 mt-1">
 						<span className="font-semibold text-xs">GPU Offload Layers (num_gpu)</span>
-						<div className="flex items-center gap-2">
-							<VSCodeCheckbox
-								checked={apiConfiguration?.ollamaNumGpu === undefined || apiConfiguration.ollamaNumGpu >= 99}
-								onChange={(e: any) => {
-									const checked = (e.target as HTMLInputElement).checked
-									const val = checked ? 99 : 0
-									void handleFieldChange("ollamaNumGpu", val)
-									try {
-										localStorage.setItem("cline:ollama:numGpu", String(val))
-									} catch {}
-								}}>
-								Full GPU Offload (99 layers)
-							</VSCodeCheckbox>
-							{apiConfiguration?.ollamaNumGpu !== undefined && apiConfiguration.ollamaNumGpu < 99 && (
-								<DebouncedTextField
-									initialValue={String(apiConfiguration.ollamaNumGpu)}
-									onChange={(value) => {
-										const numValue = Number.parseInt(value, 10)
-										if (!Number.isNaN(numValue) && numValue >= 0) {
-											void handleFieldChange("ollamaNumGpu", numValue)
-											try {
-												localStorage.setItem("cline:ollama:numGpu", String(numValue))
-											} catch {}
-										}
-									}}
-									placeholder="0"
-									style={{ width: "90px" }}
-								/>
-							)}
-						</div>
+						{(() => {
+							const currentNumGpu = apiConfiguration?.ollamaNumGpu
+							const gpuMode: "auto" | "full" | "custom" =
+								currentNumGpu === undefined || currentNumGpu < 0
+									? "auto"
+									: currentNumGpu >= 99
+										? "full"
+										: "custom"
+							const setGpuMode = (mode: "auto" | "full" | "custom") => {
+								const val = mode === "auto" ? -1 : mode === "full" ? 99 : 0
+								void handleFieldChange("ollamaNumGpu", val)
+								try {
+									localStorage.setItem("cline:ollama:gpuMode", mode)
+									localStorage.setItem("cline:ollama:numGpu", String(val))
+								} catch {}
+							}
+							return (
+								<div className="flex flex-wrap items-center gap-2">
+									<div className="flex items-center rounded border border-[var(--vscode-input-border)] overflow-hidden text-xs">
+										{(
+											[
+												{ id: "auto", label: "Auto (Ollama)" },
+												{ id: "full", label: "Full (99)" },
+												{ id: "custom", label: "Custom" },
+											] as const
+										).map((opt, idx) => (
+											<button
+												key={opt.id}
+												type="button"
+												className={`px-2 py-1 cursor-pointer border-0 transition-colors ${
+													idx > 0 ? "border-l border-[var(--vscode-input-border)]" : ""
+												} ${
+													gpuMode === opt.id
+														? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+														: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+												}`}
+												onClick={() => setGpuMode(opt.id)}>
+												{opt.label}
+											</button>
+										))}
+									</div>
+									{gpuMode === "custom" && (
+										<DebouncedTextField
+											initialValue={String(currentNumGpu ?? 0)}
+											onChange={(value) => {
+												const numValue = Number.parseInt(value, 10)
+												if (!Number.isNaN(numValue) && numValue >= 0) {
+													const clamped = Math.min(99, numValue)
+													void handleFieldChange("ollamaNumGpu", clamped)
+													try {
+														localStorage.setItem("cline:ollama:gpuMode", clamped >= 99 ? "full" : "custom")
+														localStorage.setItem("cline:ollama:numGpu", String(clamped))
+													} catch {}
+												}
+											}}
+											placeholder="0"
+											style={{ width: "90px" }}
+										/>
+									)}
+								</div>
+							)
+						})()}
 						<p className="text-xs mt-0 text-description">
-							Number of model layers to offload onto GPU (default: 99 offloads all layers).
+							Auto (default) lets Ollama balance layers between GPU and CPU; Full (99) forces all layers onto GPU; Custom sets exact layers (0 = CPU only).
 						</p>
 					</div>
 

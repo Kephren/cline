@@ -1406,8 +1406,6 @@ describe("ChatTextArea Ollama settings persistence", () => {
 			mocks.selectedModelId = "qwen2.5-coder:7b"
 			mocks.apiConfiguration = {
 				ollamaBaseUrl: "http://localhost:11434",
-				ollamaNumPredict: 128,
-				ollamaNumGpu: 99,
 			}
 		})
 
@@ -1432,8 +1430,8 @@ describe("ChatTextArea Ollama settings persistence", () => {
 					baseUrl: "http://localhost:11434",
 					modelName: "qwen2.5-coder:7b",
 					keepAlive: "10m",
-					numGpu: 99,
-					numPredict: 128,
+					numGpu: undefined,
+					numPredict: -1,
 					topP: 0.9,
 					topK: 40,
 					repeatPenalty: 1.1,
@@ -1445,29 +1443,39 @@ describe("ChatTextArea Ollama settings persistence", () => {
 			renderTextArea()
 
 			const input = (await screen.findByTestId("num-predict-input")) as HTMLInputElement
-			expect(input.value).toBe("128")
+			expect(input.value).toBe("-1")
 
 			const incButton = screen.getByTestId("num-predict-increment")
 			await act(async () => {
 				fireEvent.click(incButton)
 			})
 
-			expect(input.value).toBe("256")
-			expect(localStorage.getItem("cline:ollama:numPredict")).toBe("256")
+			expect(input.value).toBe("128")
+			expect(localStorage.getItem("cline:ollama:numPredict")).toBe("128")
 		})
 
-		it("toggles Full GPU offload and allows custom layer count adjustments", async () => {
+		it("defaults GPU offload to Auto and switches cleanly between Auto, Full (99), and Custom layers", async () => {
 			renderTextArea()
 
-			const fullGpuToggle = await screen.findByTestId("ollama-full-gpu-toggle")
-			expect(fullGpuToggle).toHaveTextContent("GPU: Full (99)")
+			const autoBtn = await screen.findByTestId("ollama-gpu-mode-auto")
+			const fullBtn = screen.getByTestId("ollama-gpu-mode-full")
+			const customBtn = screen.getByTestId("ollama-gpu-mode-custom")
+			expect(autoBtn).toHaveTextContent("Auto")
+			expect(screen.queryByTestId("num-gpu-input")).not.toBeInTheDocument()
 
-			// Click toggle to switch to custom layers mode
+			// Switch to Full (99)
 			await act(async () => {
-				fireEvent.click(fullGpuToggle)
+				fireEvent.click(fullBtn)
+			})
+			expect(localStorage.getItem("cline:ollama:numGpu")).toBe("99")
+			expect(localStorage.getItem("cline:ollama:gpuMode")).toBe("full")
+
+			// Switch to Custom layers mode
+			await act(async () => {
+				fireEvent.click(customBtn)
 			})
 
-			expect(fullGpuToggle).toHaveTextContent("GPU: 0L")
+			expect(customBtn).toHaveTextContent("0L")
 			expect(screen.getByTestId("num-gpu-input")).toBeInTheDocument()
 
 			const incGpu = screen.getByTestId("num-gpu-increment")
@@ -1477,6 +1485,14 @@ describe("ChatTextArea Ollama settings persistence", () => {
 
 			expect(screen.getByTestId("num-gpu-input")).toHaveValue(1)
 			expect(localStorage.getItem("cline:ollama:numGpu")).toBe("1")
+
+			// Switch back to Auto (-1) so Ollama decides GPU/CPU split
+			await act(async () => {
+				fireEvent.click(autoBtn)
+			})
+			expect(localStorage.getItem("cline:ollama:numGpu")).toBe("-1")
+			expect(localStorage.getItem("cline:ollama:gpuMode")).toBe("auto")
+			expect(screen.queryByTestId("num-gpu-input")).not.toBeInTheDocument()
 		})
 
 		it("resets all model settings to recommended defaults when Defaults button is clicked", async () => {
@@ -1510,8 +1526,8 @@ describe("ChatTextArea Ollama settings persistence", () => {
 						ollamaTopP: 0.9,
 						ollamaTopK: 40,
 						ollamaRepeatPenalty: 1.1,
-						ollamaNumPredict: 128,
-						ollamaNumGpu: 99,
+						ollamaNumPredict: -1,
+						ollamaNumGpu: -1,
 						ollamaSeedEnabled: false,
 						ollamaSeedValue: 42,
 					}),
@@ -1523,8 +1539,9 @@ describe("ChatTextArea Ollama settings persistence", () => {
 			expect(localStorage.getItem("cline:ollama:topP")).toBe("0.9")
 			expect(localStorage.getItem("cline:ollama:topK")).toBe("40")
 			expect(localStorage.getItem("cline:ollama:repeatPenalty")).toBe("1.1")
-			expect(localStorage.getItem("cline:ollama:numPredict")).toBe("128")
-			expect(localStorage.getItem("cline:ollama:numGpu")).toBe("99")
+			expect(localStorage.getItem("cline:ollama:numPredict")).toBe("-1")
+			expect(localStorage.getItem("cline:ollama:numGpu")).toBe("-1")
+			expect(localStorage.getItem("cline:ollama:gpuMode")).toBe("auto")
 			expect(localStorage.getItem("cline:ollama:seedEnabled")).toBe("false")
 			expect(localStorage.getItem("cline:ollama:seedValue")).toBe("42")
 		})

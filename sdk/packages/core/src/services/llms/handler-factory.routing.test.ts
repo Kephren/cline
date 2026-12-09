@@ -202,4 +202,60 @@ describe("core agent Ollama native options end-to-end wire contract", () => {
 			num_gpu: 99,
 		});
 	});
+
+	it("omits num_gpu when set to Auto (-1) so Ollama decides GPU/CPU layer split", async () => {
+		const fetchMock = vi.fn(
+			async (_input: Parameters<typeof fetch>[0], _init?: RequestInit) =>
+				Response.json(
+					{ error: "Wire test stopped at the network boundary" },
+					{ status: 400 },
+				),
+		);
+
+		const model = createAgentModelFromConfig(
+			{
+				providerId: "ollama",
+				modelId: "qwen2.5-coder:32b",
+				baseUrl: "http://127.0.0.1:11434",
+				providerConfig: {
+					providerId: "ollama",
+					modelId: "qwen2.5-coder:32b",
+					baseUrl: "http://127.0.0.1:11434",
+					fetch: fetchMock,
+					modelInfo: {
+						id: "qwen2.5-coder:32b",
+						name: "qwen2.5-coder:32b",
+						contextWindow: 65536,
+						numGpu: -1,
+					} as unknown as ModelInfo,
+				},
+				systemPrompt: "",
+				tools: [],
+			},
+			{ debug: vi.fn(), log: vi.fn(), error: vi.fn() },
+		);
+
+		for await (const _event of await model.stream({
+			messages: [
+				{
+					id: "ollama-auto-gpu-msg",
+					createdAt: 0,
+					role: "user",
+					content: [{ type: "text", text: "Hello" }],
+				},
+			],
+			tools: [],
+		})) {
+			// consume stream
+		}
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		const [, init] = fetchMock.mock.calls[0];
+		const body = JSON.parse(String(init?.body));
+		expect(body.options).toEqual({
+			num_ctx: 65536,
+			num_batch: 512,
+		});
+		expect(body.options).not.toHaveProperty("num_gpu");
+	});
 });

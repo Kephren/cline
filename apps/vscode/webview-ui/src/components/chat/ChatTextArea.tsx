@@ -1622,39 +1622,60 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		}, [handleFieldChange])
 
 		// Runtime model options: max generation tokens (num_predict) & GPU offload layers (num_gpu)
+		// -1 for numPredict means unlimited (Ollama default); -1 for numGpu means Auto (let Ollama decide GPU/CPU split).
 		const [numPredict, setNumPredict] = useState<number>(() => {
 			if (typeof apiConfiguration?.ollamaNumPredict === "number" && Number.isFinite(apiConfiguration.ollamaNumPredict)) {
 				return apiConfiguration.ollamaNumPredict
 			}
 			try {
 				const val = localStorage.getItem("cline:ollama:numPredict")
-				return val ? Number.parseInt(val, 10) : 128
+				return val ? Number.parseInt(val, 10) : -1
 			} catch {
-				return 128
+				return -1
+			}
+		})
+
+		const [gpuOffloadMode, setGpuOffloadMode] = useState<"auto" | "full" | "custom">(() => {
+			if (typeof apiConfiguration?.ollamaNumGpu === "number" && Number.isFinite(apiConfiguration.ollamaNumGpu)) {
+				if (apiConfiguration.ollamaNumGpu < 0) return "auto"
+				if (apiConfiguration.ollamaNumGpu >= 99) return "full"
+				return "custom"
+			}
+			try {
+				const savedMode = localStorage.getItem("cline:ollama:gpuMode")
+				if (savedMode === "auto" || savedMode === "full" || savedMode === "custom") {
+					return savedMode
+				}
+				const val = localStorage.getItem("cline:ollama:numGpu")
+				if (val !== null) {
+					const parsed = Number.parseInt(val, 10)
+					if (!Number.isNaN(parsed)) {
+						if (parsed < 0) return "auto"
+						if (parsed >= 99) return "full"
+						return "custom"
+					}
+				}
+				return "auto"
+			} catch {
+				return "auto"
 			}
 		})
 
 		const [numGpu, setNumGpu] = useState<number>(() => {
 			if (typeof apiConfiguration?.ollamaNumGpu === "number" && Number.isFinite(apiConfiguration.ollamaNumGpu)) {
-				return Math.max(0, Math.min(99, apiConfiguration.ollamaNumGpu))
+				return apiConfiguration.ollamaNumGpu >= 0 ? Math.min(99, apiConfiguration.ollamaNumGpu) : 0
 			}
 			try {
 				const val = localStorage.getItem("cline:ollama:numGpu")
-				return val ? Number.parseInt(val, 10) : 99
+				if (val !== null) {
+					const parsed = Number.parseInt(val, 10)
+					if (!Number.isNaN(parsed) && parsed >= 0) {
+						return Math.min(99, parsed)
+					}
+				}
+				return 0
 			} catch {
-				return 99
-			}
-		})
-
-		const [fullGpu, setFullGpu] = useState<boolean>(() => {
-			if (typeof apiConfiguration?.ollamaNumGpu === "number") {
-				return apiConfiguration.ollamaNumGpu >= 99
-			}
-			try {
-				const val = localStorage.getItem("cline:ollama:fullGpu")
-				return val === null ? true : val === "true"
-			} catch {
-				return true
+				return 0
 			}
 		})
 
@@ -1669,8 +1690,15 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 		useEffect(() => {
 			if (typeof apiConfiguration?.ollamaNumGpu === "number" && Number.isFinite(apiConfiguration.ollamaNumGpu)) {
-				setNumGpu(apiConfiguration.ollamaNumGpu)
-				setFullGpu(apiConfiguration.ollamaNumGpu >= 99)
+				if (apiConfiguration.ollamaNumGpu < 0) {
+					setGpuOffloadMode("auto")
+				} else if (apiConfiguration.ollamaNumGpu >= 99) {
+					setGpuOffloadMode("full")
+					setNumGpu(99)
+				} else {
+					setGpuOffloadMode("custom")
+					setNumGpu(apiConfiguration.ollamaNumGpu)
+				}
 			}
 		}, [apiConfiguration?.ollamaNumGpu])
 
@@ -1686,32 +1714,35 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 		const handleNumGpuChange = useCallback((val: number) => {
 			const clamped = Math.max(0, Math.min(99, val))
+			const nextMode: "full" | "custom" = clamped >= 99 ? "full" : "custom"
 			setNumGpu(clamped)
-			setFullGpu(clamped >= 99)
+			setGpuOffloadMode(nextMode)
 			try {
 				localStorage.setItem("cline:ollama:numGpu", String(clamped))
-				localStorage.setItem("cline:ollama:fullGpu", String(clamped >= 99))
+				localStorage.setItem("cline:ollama:gpuMode", nextMode)
 			} catch {}
 			void handleFieldChange("ollamaNumGpu", clamped).catch((err) => {
 				console.error("Failed to persist ollamaNumGpu:", err)
 			})
 		}, [handleFieldChange])
 
-		const handleFullGpuToggle = useCallback(() => {
-			setFullGpu((prev) => {
-				const next = !prev
-				const nextNumGpu = next ? 99 : 0
-				setNumGpu(nextNumGpu)
+		const handleGpuOffloadModeChange = useCallback(
+			(nextMode: "auto" | "full" | "custom") => {
+				setGpuOffloadMode(nextMode)
+				const nextNumGpu = nextMode === "auto" ? -1 : nextMode === "full" ? 99 : Math.max(0, Math.min(98, numGpu >= 99 ? 0 : numGpu))
+				if (nextMode !== "auto") {
+					setNumGpu(nextNumGpu)
+				}
 				try {
-					localStorage.setItem("cline:ollama:fullGpu", String(next))
+					localStorage.setItem("cline:ollama:gpuMode", nextMode)
 					localStorage.setItem("cline:ollama:numGpu", String(nextNumGpu))
 				} catch {}
 				void handleFieldChange("ollamaNumGpu", nextNumGpu).catch((err) => {
 					console.error("Failed to persist ollamaNumGpu:", err)
 				})
-				return next
-			})
-		}, [handleFieldChange])
+			},
+			[handleFieldChange, numGpu],
+		)
 
 		const isFirstModelLoadRef = useRef(true)
 		const lastAppliedModelRef = useRef<string | undefined>(selectedModelId)
@@ -2445,7 +2476,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						baseUrl: ollamaBaseUrl,
 						modelName: targetModel,
 						contextWindow: contextSize > 0 ? contextSize : 0,
-						numGpu: fullGpu ? 99 : numGpu,
+						numGpu: gpuOffloadMode === "auto" ? undefined : gpuOffloadMode === "full" ? 99 : numGpu,
 						numPredict: numPredict,
 						keepAlive: "10m",
 						topP: typeof topP === "number" && topP > 0 ? topP : undefined,
@@ -2470,7 +2501,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			effectiveOllamaModel,
 			selectedModelId,
 			contextSize,
-			fullGpu,
+			gpuOffloadMode,
 			numGpu,
 			numPredict,
 			topP,
@@ -2485,9 +2516,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			const defaultTopP = 0.9
 			const defaultTopK = 40
 			const defaultRepeatPenalty = 1.1
-			const defaultNumPredict = 128
-			const defaultNumGpu = 99
-			const defaultFullGpu = true
+			const defaultNumPredict = -1
+			const defaultNumGpu = -1
+			const defaultGpuMode = "auto" as const
 			const defaultSeedEnabled = false
 			const defaultSeedValue = 42
 			const defaultThinking =
@@ -2501,8 +2532,8 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			setTopK(defaultTopK)
 			setRepeatPenalty(defaultRepeatPenalty)
 			setNumPredict(defaultNumPredict)
-			setNumGpu(defaultNumGpu)
-			setFullGpu(defaultFullGpu)
+			setNumGpu(0)
+			setGpuOffloadMode(defaultGpuMode)
 			setSeedEnabled(defaultSeedEnabled)
 			setSeedValue(defaultSeedValue)
 			setThinkingEnabled(defaultThinking)
@@ -2515,7 +2546,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				localStorage.setItem("cline:ollama:repeatPenalty", String(defaultRepeatPenalty))
 				localStorage.setItem("cline:ollama:numPredict", String(defaultNumPredict))
 				localStorage.setItem("cline:ollama:numGpu", String(defaultNumGpu))
-				localStorage.setItem("cline:ollama:fullGpu", String(defaultFullGpu))
+				localStorage.setItem("cline:ollama:gpuMode", defaultGpuMode)
 				localStorage.setItem("cline:ollama:seedEnabled", String(defaultSeedEnabled))
 				localStorage.setItem("cline:ollama:seedValue", String(defaultSeedValue))
 			} catch {}
@@ -3767,7 +3798,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--vscode-input-border)] bg-transparent hover:bg-[var(--vscode-toolbar-hoverBackground)] text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)] text-[10px] font-mono transition-colors cursor-pointer select-none shrink-0"
 							data-testid="ollama-reset-defaults-button"
 							onClick={handleResetDefaults}
-							title="Reset all settings to recommended defaults:&#10;Temp: 0.8, Min-P: 0.00, Top-P: 0.90, Top-K: 40, Repeat: 1.10&#10;Predict: 128, GPU: Full (99), Seed: Off, Think: Default"
+							title="Reset all settings to recommended defaults:&#10;Temp: 0.8, Min-P: 0.00, Top-P: 0.90, Top-K: 40, Repeat: 1.10&#10;Predict: -1 (Unlimited), GPU: Auto, Seed: Off, Think: Default"
 							type="button">
 							<RotateCcwIcon size={10} />
 							<span>Defaults</span>
@@ -3849,7 +3880,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						{/* Max Generation Tokens (num_predict) */}
 						<div
 							className="flex items-center rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[10px] font-mono shrink-0 select-none overflow-hidden h-5"
-							title="Max Generation Tokens (num_predict): limits maximum tokens generated (-1 for unlimited, default 128)">
+							title="Max Generation Tokens (num_predict): limits maximum tokens generated (-1 for unlimited, default -1)">
 							<div
 								className="pl-1.5 pr-0.5 text-[var(--vscode-descriptionForeground)] flex items-center gap-1 cursor-help"
 								title={`Max Tokens: ${numPredict === -1 ? "Unlimited (-1)" : numPredict}`}>
@@ -3901,27 +3932,54 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							</button>
 						</div>
 
-						{/* Full GPU Toggle & Layer Stepper */}
-						<button
-							aria-label={fullGpu ? "Custom GPU layers" : "Full GPU offload"}
-							className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors cursor-pointer select-none ${
-								fullGpu
-									? "bg-[var(--vscode-button-secondaryBackground)] border-[var(--vscode-button-border,var(--vscode-button-secondaryBackground))] text-[var(--vscode-button-secondaryForeground)]"
-									: "bg-transparent border-[var(--vscode-input-border)] text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
-							}`}
-							data-testid="ollama-full-gpu-toggle"
-							onClick={handleFullGpuToggle}
-							title={
-								fullGpu
-									? "Full GPU Offload: 99 layers (all layers on GPU)\nClick to set custom layer count"
-									: `Custom GPU Layers: ${numGpu} layers\nClick for Full GPU (99)`
-							}
-							type="button">
-							<CpuIcon size={11} />
-							<span>GPU: {fullGpu ? "Full (99)" : `${numGpu}L`}</span>
-						</button>
+						{/* GPU Offload Mode: Auto (Ollama decides) / Full (99) / Custom Layer Count */}
+						<div
+							className="flex items-center rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[10px] font-mono shrink-0 select-none overflow-hidden h-5"
+							data-testid="ollama-gpu-mode-group"
+							title="GPU Offload Mode (num_gpu): Auto lets Ollama balance layers between GPU and CPU; Full forces 99 layers onto GPU; Custom sets exact GPU layer count.">
+							<button
+								aria-label="Auto GPU offload"
+								className={`px-1.5 h-full flex items-center gap-1 transition-colors cursor-pointer border-0 ${
+									gpuOffloadMode === "auto"
+										? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+										: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+								}`}
+								data-testid="ollama-gpu-mode-auto"
+								onClick={() => handleGpuOffloadModeChange("auto")}
+								title="Auto: Let Ollama automatically decide how to balance layers between GPU and CPU"
+								type="button">
+								<CpuIcon size={10} />
+								<span>Auto</span>
+							</button>
+							<button
+								aria-label="Full GPU offload"
+								className={`px-1.5 h-full flex items-center transition-colors cursor-pointer border-0 border-l border-[var(--vscode-input-border)] ${
+									gpuOffloadMode === "full"
+										? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+										: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+								}`}
+								data-testid="ollama-gpu-mode-full"
+								onClick={() => handleGpuOffloadModeChange("full")}
+								title="Full GPU (99): Force all model layers onto GPU"
+								type="button">
+								<span>Full</span>
+							</button>
+							<button
+								aria-label="Custom GPU layers"
+								className={`px-1.5 h-full flex items-center transition-colors cursor-pointer border-0 border-l border-[var(--vscode-input-border)] ${
+									gpuOffloadMode === "custom"
+										? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+										: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+								}`}
+								data-testid="ollama-gpu-mode-custom"
+								onClick={() => handleGpuOffloadModeChange("custom")}
+								title={`Custom GPU Layers: ${numGpu}L (0 = CPU only)`}
+								type="button">
+								<span>{gpuOffloadMode === "custom" ? `${numGpu}L` : "Layers"}</span>
+							</button>
+						</div>
 
-						{!fullGpu && (
+						{gpuOffloadMode === "custom" && (
 							<div
 								className="flex items-center rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[10px] font-mono shrink-0 select-none overflow-hidden h-5"
 								title="GPU Offload Layers (num_gpu): 0 to 99 layers">
