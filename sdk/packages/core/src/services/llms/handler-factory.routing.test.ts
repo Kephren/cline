@@ -255,7 +255,9 @@ describe("core agent Ollama native options end-to-end wire contract", () => {
 		expect(body.options).toEqual({
 			num_ctx: 65536,
 			num_batch: 512,
+			num_predict: -1,
 		});
 		expect(body.options).not.toHaveProperty("num_gpu");
+		expect(body).not.toHaveProperty("max_output_tokens");
 	});
 });

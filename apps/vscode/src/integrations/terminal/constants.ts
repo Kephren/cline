@@ -32,8 +32,8 @@ export const MARKERLESS_FIRST_DATA_TIMEOUT = 10_000
 /** Idle gap between data chunks that triggers a prompt-heuristic check (3 seconds) */
 export const MARKERLESS_IDLE_TIMEOUT = 3_000
 
-/** Quiet time after which a markerless command is considered done even without a prompt (30 seconds) */
-export const MARKERLESS_MAX_QUIET_TIME = 30_000
+/** Quiet time after which a markerless command is considered done even without a prompt (3 minutes) */
+export const MARKERLESS_MAX_QUIET_TIME = 180_000
 
 // =============================================================================
 // Exit Code Event Race

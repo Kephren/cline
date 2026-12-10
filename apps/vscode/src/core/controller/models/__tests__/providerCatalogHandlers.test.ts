@@ -562,6 +562,54 @@ describe("provider model catalog handlers", () => {
 				ollamaReasoning: false,
 			}),
 		)
+		expect(store.write).toHaveBeenCalledWith(
+			providerId,
+			expect.objectContaining({
+				contextWindow: 32768,
+				reasoning: { enabled: false },
+			}),
+		)
+	})
+
+	it("writeProviderConfig syncs Ollama contextWindow into stored per-model overrides", async () => {
+		const { writeProviderConfig } = await import("../writeProviderConfig")
+		const providerId = parseProviderId("ollama")
+		const store = makeStore({ providerId })
+		vi.mocked(store.readSelection).mockImplementation((_pid, mode) =>
+			mode === "act"
+				? {
+						providerId,
+						modelId: "qwen3:32b",
+						overrides: { contextWindow: 32768, temperature: 0.7 },
+						modelInfo: { name: "qwen3:32b", contextWindow: 32768, supportsPromptCache: false },
+						modelInfoSource: "state",
+					}
+				: undefined,
+		)
+		const stateManager: TestStateManager = {
+			setGlobalStateBatch: vi.fn(),
+			flushPendingState: vi.fn(async () => undefined),
+		}
+		const controller = makeController(store, makeCatalog(), stateManager)
+
+		await writeProviderConfig(controller, {
+			providerId: "ollama",
+			patch: { contextWindow: 114688, headers: {} },
+		})
+
+		expect(store.write).toHaveBeenCalledWith(providerId, expect.objectContaining({ contextWindow: 114688 }))
+		expect(store.commitSelection).toHaveBeenCalledWith(
+			providerId,
+			"act",
+			expect.objectContaining({
+				modelId: "qwen3:32b",
+				overrides: expect.objectContaining({ contextWindow: 114688, temperature: 0.7 }),
+			}),
+			expect.anything(),
+		)
+		expect(stateManager.setGlobalStateBatch).toHaveBeenCalledWith(
+			expect.objectContaining({ ollamaApiOptionsCtxNum: "114688" }),
+		)
 	})
 
 	it("commitModelSelection rejects invalid mode", async () => {

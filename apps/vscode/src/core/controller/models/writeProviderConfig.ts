@@ -27,6 +27,31 @@ export async function writeProviderConfig(
 			if (request.patch?.contextWindow !== undefined) {
 				const ctx = request.patch.contextWindow
 				updates.ollamaApiOptionsCtxNum = ctx > 0 ? String(ctx) : undefined
+				// Keep stored per-model contextWindow overrides in models.json in sync with
+				// providers.json so a stale per-model override never shadows a new context window.
+				if (typeof store.readSelection === "function" && typeof store.commitSelection === "function") {
+					for (const mode of ["act", "plan"] as const) {
+						const existing = store.readSelection(providerId, mode)
+						if (existing?.modelId) {
+							const nextOverrides = { ...(existing.overrides ?? {}) }
+							if (ctx > 0) {
+								nextOverrides.contextWindow = Math.floor(ctx)
+							} else {
+								delete nextOverrides.contextWindow
+							}
+							store.commitSelection(
+								providerId,
+								mode,
+								{
+									providerId,
+									modelId: existing.modelId,
+									overrides: nextOverrides,
+								},
+								existing.modelInfo,
+							)
+						}
+					}
+				}
 			}
 			if (request.patch?.reasoning?.enabled !== undefined) {
 				updates.ollamaReasoning = request.patch.reasoning.enabled

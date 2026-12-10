@@ -70,7 +70,9 @@ export async function reloadOllamaModel(controller: Controller, request: ReloadO
 			const options: Record<string, unknown> = {
 				...(numCtx ? { num_ctx: numCtx } : {}),
 				...(typeof request.numGpu === "number" && request.numGpu >= 0 ? { num_gpu: request.numGpu } : {}),
-				...(typeof request.numPredict === "number" ? { num_predict: request.numPredict } : {}),
+				...(typeof request.numPredict === "number"
+					? { num_predict: request.numPredict > 0 ? Math.floor(request.numPredict) : -1 }
+					: {}),
 				...(typeof request.topP === "number" && request.topP > 0 ? { top_p: request.topP } : {}),
 				...(typeof request.topK === "number" && request.topK >= 0 ? { top_k: request.topK } : {}),
 				...(typeof request.repeatPenalty === "number" && request.repeatPenalty > 0
@@ -93,7 +95,7 @@ export async function reloadOllamaModel(controller: Controller, request: ReloadO
 					},
 					{
 						...axiosConfig,
-						timeout: 300000, // 5 min timeout for large model preloading
+						timeout: 600000, // 10 min timeout for large model preloading
 					},
 				)
 				.catch((err) => {

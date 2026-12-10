@@ -99,7 +99,7 @@ export async function probeOllamaContext(
 			},
 			{
 				...axiosConfig,
-				timeout: 60000,
+				timeout: 180000,
 			},
 		)
 

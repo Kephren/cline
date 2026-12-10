@@ -144,16 +144,86 @@ export async function updateApiConfigurationProto(
 		controller.stateManager.setApiConfiguration(normalizedApiConfiguration)
 		clearOrganizationForClinePassProviderSelection(controller, normalizedApiConfiguration)
 
-		if (typeof normalizedApiConfiguration.ollamaReasoning === "boolean") {
-			try {
-				controller.getProviderConfigStore()?.write(parseProviderId("ollama"), {
-					reasoning: {
+		// Sync Ollama fields to ProviderConfigStore (providers.json + models.json) so
+		// globalState, providers.json, and per-model overrides never drift out of sync.
+		try {
+			const store = controller.getProviderConfigStore?.()
+			if (store) {
+				const ollamaProviderId = parseProviderId("ollama")
+				const providerPatch: {
+					baseUrl?: string
+					contextWindow?: number
+					reasoning?: { enabled: boolean }
+				} = {}
+
+				if (normalizedApiConfiguration.ollamaBaseUrl !== previousApiConfiguration.ollamaBaseUrl) {
+					providerPatch.baseUrl = normalizedApiConfiguration.ollamaBaseUrl?.trim() ?? ""
+				}
+				const ctxChanged =
+					normalizedApiConfiguration.ollamaApiOptionsCtxNum !== previousApiConfiguration.ollamaApiOptionsCtxNum
+				let parsedCtx: number | undefined
+				if (ctxChanged) {
+					const rawCtx = normalizedApiConfiguration.ollamaApiOptionsCtxNum?.trim()
+					const numCtx = rawCtx ? Number.parseInt(rawCtx, 10) : Number.NaN
+					parsedCtx = Number.isFinite(numCtx) && numCtx > 0 ? Math.floor(numCtx) : 0
+					providerPatch.contextWindow = parsedCtx
+				}
+				if (typeof normalizedApiConfiguration.ollamaReasoning === "boolean") {
+					providerPatch.reasoning = {
 						enabled: normalizedApiConfiguration.ollamaReasoning,
-					},
-				})
-			} catch (err) {
-				Logger.warn("[APICONFIG] Failed to sync Ollama reasoning to provider config store:", err)
+					}
+				}
+				if (Object.keys(providerPatch).length > 0 && typeof store.write === "function") {
+					store.write(ollamaProviderId, providerPatch)
+				}
+
+				// Mirror updated contextWindow / temperature / reasoning into stored Ollama
+				// model overrides so resolveOllamaProviderConfig and Settings stay aligned.
+				const tempChanged =
+					typeof normalizedApiConfiguration.ollamaTemperature === "number" &&
+					Number.isFinite(normalizedApiConfiguration.ollamaTemperature) &&
+					normalizedApiConfiguration.ollamaTemperature !== previousApiConfiguration.ollamaTemperature
+				const reasoningChanged =
+					typeof normalizedApiConfiguration.ollamaReasoning === "boolean" &&
+					normalizedApiConfiguration.ollamaReasoning !== previousApiConfiguration.ollamaReasoning
+				if (
+					(ctxChanged || tempChanged || reasoningChanged) &&
+					typeof store.readSelection === "function" &&
+					typeof store.commitSelection === "function"
+				) {
+					for (const mode of ["act", "plan"] as const) {
+						const existing = store.readSelection(ollamaProviderId, mode)
+						if (existing?.modelId) {
+							const nextOverrides = { ...(existing.overrides ?? {}) }
+							if (ctxChanged) {
+								if (parsedCtx && parsedCtx > 0) {
+									nextOverrides.contextWindow = parsedCtx
+								} else {
+									delete nextOverrides.contextWindow
+								}
+							}
+							if (tempChanged && typeof normalizedApiConfiguration.ollamaTemperature === "number") {
+								nextOverrides.temperature = normalizedApiConfiguration.ollamaTemperature
+							}
+							if (reasoningChanged && typeof normalizedApiConfiguration.ollamaReasoning === "boolean") {
+								nextOverrides.supportsReasoning = normalizedApiConfiguration.ollamaReasoning
+							}
+							store.commitSelection(
+								ollamaProviderId,
+								mode,
+								{
+									providerId: ollamaProviderId,
+									modelId: existing.modelId,
+									overrides: nextOverrides,
+								},
+								existing.modelInfo,
+							)
+						}
+					}
+				}
 			}
+		} catch (err) {
+			Logger.warn("[APICONFIG] Failed to sync Ollama settings to provider config store:", err)
 		}
 
 		// Update the task's API handler if there's an active task

@@ -62,7 +62,7 @@ export function normalizeOllamaBaseUrl(
  * accepted-but-silent case, and 5 minutes matches the header-timeout default
  * other AI SDK-based agents use.
  */
-export const OLLAMA_DEFAULT_TIMEOUT_MS = 300_000;
+export const OLLAMA_DEFAULT_TIMEOUT_MS = 1_800_000;
 
 /**
  * Read the configured request timeout (the legacy `requestTimeoutMs`
@@ -155,6 +155,30 @@ export async function createOllamaProviderModule(
 					model: provider.chat(modelId),
 					middleware: splitToolImagesMiddleware,
 				}),
+		},
+		buildStreamConfig: (request, context) => {
+			const requestMeta = (request.metadata ?? {}) as Record<string, unknown>;
+			const modelAny = (context.model ?? {}) as unknown as Record<string, unknown>;
+			const rawNumPredict =
+				requestMeta.num_predict ?? modelAny.numPredict ?? modelAny.num_predict;
+			const explicitPositiveNumPredict =
+				typeof rawNumPredict === "number" &&
+				Number.isFinite(rawNumPredict) &&
+				rawNumPredict > 0
+					? Math.floor(rawNumPredict)
+					: undefined;
+			// Do not forward the gateway's synthesized 32k default max_output_tokens
+			// when Ollama num_predict is unlimited (-1 / unset): native Ollama honors
+			// options.num_predict, while proxies reading top-level max_output_tokens
+			// would otherwise artificially truncate long local reasoning turns.
+			return {
+				...(explicitPositiveNumPredict !== undefined
+					? { maxOutputTokens: explicitPositiveNumPredict }
+					: {}),
+				...(request.temperature !== undefined
+					? { temperature: request.temperature }
+					: {}),
+			};
 		},
 	};
 }

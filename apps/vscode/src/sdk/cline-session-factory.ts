@@ -800,22 +800,32 @@ export function resolveOllamaProviderConfig(
 
 	const overrideTemperature =
 		nonNegativeFiniteNumber(selection?.overrides?.temperature) ??
-		nonNegativeFiniteNumber(selection?.modelInfo?.temperature)
+		(typeof selection?.modelInfo?.temperature === "number" &&
+		Number.isFinite(selection.modelInfo.temperature) &&
+		selection.modelInfo.temperature > 0
+			? selection.modelInfo.temperature
+			: undefined)
+	// Sensible cross-model sampling defaults (tuned for Qwen 3/3.5/4 and modern local
+	// reasoning/coding models) so wire requests match the chat UI out of the box.
 	const temperature =
 		(typeof config.ollamaTemperature === "number" && config.ollamaTemperature >= 0 ? config.ollamaTemperature : undefined) ??
-		overrideTemperature
+		overrideTemperature ??
+		0.7
 	const minP = typeof config.ollamaMinP === "number" && config.ollamaMinP > 0 ? config.ollamaMinP : undefined
-	const topP = typeof config.ollamaTopP === "number" && config.ollamaTopP > 0 ? config.ollamaTopP : undefined
-	const topK = typeof config.ollamaTopK === "number" && config.ollamaTopK >= 0 ? config.ollamaTopK : undefined
+	const topP = typeof config.ollamaTopP === "number" && config.ollamaTopP > 0 ? config.ollamaTopP : 0.95
+	const topK = typeof config.ollamaTopK === "number" && config.ollamaTopK >= 0 ? config.ollamaTopK : 20
 	const repeatPenalty =
 		typeof config.ollamaRepeatPenalty === "number" && config.ollamaRepeatPenalty > 0
 			? config.ollamaRepeatPenalty
-			: undefined
+			: 1.0
 	const seed = config.ollamaSeedEnabled && typeof config.ollamaSeedValue === "number" ? config.ollamaSeedValue : undefined
+	// Normalize num_predict: positive integers cap generation; unset or <= 0
+	// (including -1 or accidental 0) explicitly send -1 (unlimited up to num_ctx)
+	// so Ollama never falls back to a restrictive Modelfile PARAMETER num_predict.
 	const numPredict =
-		typeof config.ollamaNumPredict === "number" && Number.isFinite(config.ollamaNumPredict)
-			? config.ollamaNumPredict
-			: undefined
+		typeof config.ollamaNumPredict === "number" && Number.isFinite(config.ollamaNumPredict) && config.ollamaNumPredict > 0
+			? Math.floor(config.ollamaNumPredict)
+			: -1
 	const numGpu =
 		typeof config.ollamaNumGpu === "number" && Number.isFinite(config.ollamaNumGpu) && config.ollamaNumGpu >= 0
 			? config.ollamaNumGpu
@@ -835,7 +845,7 @@ export function resolveOllamaProviderConfig(
 						...(topK !== undefined ? { topK } : {}),
 						...(repeatPenalty !== undefined ? { repeatPenalty } : {}),
 						...(seed !== undefined ? { seed } : {}),
-						...(numPredict !== undefined ? { numPredict } : {}),
+						numPredict,
 						...(numGpu !== undefined ? { numGpu } : {}),
 					},
 				}
@@ -890,6 +900,12 @@ function isLocalNetworkUrl(baseUrl: string | undefined): boolean {
 }
 
 export function resolveProviderFetch(sdkProviderId: string, baseUrl: string | undefined): typeof globalThis.fetch {
+	// Ollama (whether local, LAN, VPN, or remote server) routinely pauses longer
+	// than undici's 300s idle timeout while loading weights or prefilling large
+	// contexts; fetchWithoutIdleTimeouts still honours env proxy vars for non-loopback hosts.
+	if (sdkProviderId === "ollama") {
+		return fetchWithoutIdleTimeouts
+	}
 	return LOCAL_SERVER_PROVIDERS.has(sdkProviderId) && isLocalNetworkUrl(baseUrl) ? fetchWithoutIdleTimeouts : fetch
 }
 

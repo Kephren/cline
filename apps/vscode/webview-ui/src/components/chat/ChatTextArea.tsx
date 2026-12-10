@@ -1,3 +1,4 @@
+import type { ApiConfiguration } from "@shared/api"
 import { mentionRegex, mentionRegexGlobal } from "@shared/context-mentions"
 import { StringRequest } from "@shared/proto/cline/common"
 import { FileSearchRequest, FileSearchType, RelativePathsRequest } from "@shared/proto/cline/file"
@@ -1394,12 +1395,12 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		})
 		const [isUnloadingOllama, setIsUnloadingOllama] = useState(false)
 
-		// Keep ollamaConfig in sync whenever apiConfiguration.ollamaBaseUrl changes
+		// Keep ollamaConfig in sync whenever Ollama base URL or context window changes
 		useEffect(() => {
 			if (selectedProvider === "ollama" && typeof readOllamaConfig === "function") {
 				void readOllamaConfig()
 			}
-		}, [selectedProvider, apiConfiguration?.ollamaBaseUrl, readOllamaConfig])
+		}, [selectedProvider, apiConfiguration?.ollamaBaseUrl, apiConfiguration?.ollamaApiOptionsCtxNum, readOllamaConfig])
 
 		const ollamaBaseUrl = (apiConfiguration?.ollamaBaseUrl || ollamaConfig?.baseUrl || "")?.trim()
 
@@ -1501,9 +1502,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 			try {
 				const p = localStorage.getItem("cline:ollama:topP")
-				return p ? Number.parseFloat(p) : 0.9
+				return p ? Number.parseFloat(p) : 0.95
 			} catch {
-				return 0.9
+				return 0.95
 			}
 		})
 
@@ -1513,9 +1514,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 			try {
 				const k = localStorage.getItem("cline:ollama:topK")
-				return k ? Number.parseInt(k, 10) : 40
+				return k ? Number.parseInt(k, 10) : 20
 			} catch {
-				return 40
+				return 20
 			}
 		})
 
@@ -1585,9 +1586,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 			try {
 				const r = localStorage.getItem("cline:ollama:repeatPenalty")
-				return r ? Number.parseFloat(r) : 1.1
+				return r ? Number.parseFloat(r) : 1.0
 			} catch {
-				return 1.1
+				return 1.0
 			}
 		})
 
@@ -1625,11 +1626,25 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		// -1 for numPredict means unlimited (Ollama default); -1 for numGpu means Auto (let Ollama decide GPU/CPU split).
 		const [numPredict, setNumPredict] = useState<number>(() => {
 			if (typeof apiConfiguration?.ollamaNumPredict === "number" && Number.isFinite(apiConfiguration.ollamaNumPredict)) {
-				return apiConfiguration.ollamaNumPredict
+				return apiConfiguration.ollamaNumPredict > 0 ? Math.floor(apiConfiguration.ollamaNumPredict) : -1
 			}
 			try {
+				const migrated = localStorage.getItem("cline:ollama:numPredictMigratedV1")
 				const val = localStorage.getItem("cline:ollama:numPredict")
-				return val ? Number.parseInt(val, 10) : -1
+				if (!migrated) {
+					localStorage.setItem("cline:ollama:numPredictMigratedV1", "1")
+					if (val === "128" || val === "0") {
+						localStorage.setItem("cline:ollama:numPredict", "-1")
+						return -1
+					}
+				}
+				if (val) {
+					const parsed = Number.parseInt(val, 10)
+					if (!Number.isNaN(parsed)) {
+						return parsed > 0 ? parsed : -1
+					}
+				}
+				return -1
 			} catch {
 				return -1
 			}
@@ -1684,7 +1699,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 		useEffect(() => {
 			if (typeof apiConfiguration?.ollamaNumPredict === "number" && Number.isFinite(apiConfiguration.ollamaNumPredict)) {
-				setNumPredict(apiConfiguration.ollamaNumPredict)
+				setNumPredict(apiConfiguration.ollamaNumPredict > 0 ? Math.floor(apiConfiguration.ollamaNumPredict) : -1)
 			}
 		}, [apiConfiguration?.ollamaNumPredict])
 
@@ -1703,11 +1718,12 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		}, [apiConfiguration?.ollamaNumGpu])
 
 		const handleNumPredictChange = useCallback((val: number) => {
-			setNumPredict(val)
+			const normalized = Number.isFinite(val) && val > 0 ? Math.floor(val) : -1
+			setNumPredict(normalized)
 			try {
-				localStorage.setItem("cline:ollama:numPredict", String(val))
+				localStorage.setItem("cline:ollama:numPredict", String(normalized))
 			} catch {}
-			void handleFieldChange("ollamaNumPredict", val).catch((err) => {
+			void handleFieldChange("ollamaNumPredict", normalized).catch((err) => {
 				console.error("Failed to persist ollamaNumPredict:", err)
 			})
 		}, [handleFieldChange])
@@ -1970,7 +1986,12 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				return ctxNum
 			}
 
-			// 3. Fallback to ollamaTunedContextSize only if explicitly tuned
+			// 3. Fallback to providers.json contextWindow (read via useProviderConfig)
+			if (typeof ollamaConfig?.contextWindow === "number" && Number.isFinite(ollamaConfig.contextWindow) && ollamaConfig.contextWindow > 0) {
+				return ollamaConfig.contextWindow
+			}
+
+			// 4. Fallback to ollamaTunedContextSize only if explicitly tuned
 			if (
 				Boolean(apiConfiguration?.ollamaIsTuned) &&
 				typeof apiConfiguration?.ollamaTunedContextSize === "number" &&
@@ -1987,6 +2008,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			apiConfiguration?.ollamaTunedModel,
 			effectiveOllamaModel,
 			apiConfiguration?.ollamaApiOptionsCtxNum,
+			ollamaConfig?.contextWindow,
 		])
 
 		// Context Size Slider state & sync
@@ -2020,37 +2042,46 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 		}, [effectiveContextSize])
 
-		// Temperature state & sync
+		// Temperature state & sync (default 0.7 works cleanly across Qwen 3/3.5/4 and other modern local models)
 		const modelTemp = selectedModelInfo?.temperature
 		const configTemp = apiConfiguration?.ollamaTemperature
 		const [temperature, setTemperature] = useState<number>(() => {
 			if (typeof configTemp === "number" && Number.isFinite(configTemp)) {
 				return Math.max(0, Math.min(2, configTemp))
 			}
-			if (typeof modelTemp === "number" && Number.isFinite(modelTemp)) {
+			if (typeof modelTemp === "number" && Number.isFinite(modelTemp) && (selectedProvider !== "ollama" || modelTemp > 0)) {
 				return Math.max(0, Math.min(2, modelTemp))
 			}
-			return 0.8
+			return 0.7
 		})
 
 		useEffect(() => {
 			if (typeof apiConfiguration?.ollamaTemperature === "number" && Number.isFinite(apiConfiguration.ollamaTemperature)) {
 				setTemperature(Math.max(0, Math.min(2, apiConfiguration.ollamaTemperature)))
-			} else if (typeof modelTemp === "number" && Number.isFinite(modelTemp)) {
+			} else if (
+				typeof modelTemp === "number" &&
+				Number.isFinite(modelTemp) &&
+				(selectedProvider !== "ollama" || modelTemp > 0)
+			) {
 				setTemperature(Math.max(0, Math.min(2, modelTemp)))
 			} else {
-				setTemperature(0.8)
+				setTemperature(0.7)
 			}
-		}, [apiConfiguration?.ollamaTemperature, modelTemp])
+		}, [apiConfiguration?.ollamaTemperature, modelTemp, selectedProvider])
 
 		const handleTemperatureSelect = useCallback(
 			async (newTemp: number) => {
 				const clamped = Math.max(0, Math.min(2, Math.round(newTemp * 10) / 10))
 				setTemperature(clamped)
 				if (selectedProvider === "ollama") {
-					void handleFieldChange("ollamaTemperature", clamped).catch((err) => {
+					try {
+						localStorage.setItem("cline:ollama:temperature", String(clamped))
+					} catch {}
+					try {
+						await handleFieldChange("ollamaTemperature", clamped)
+					} catch (err) {
 						console.error("Failed to persist ollamaTemperature:", err)
-					})
+					}
 				}
 				const targetModelId = selectedModelId || effectiveOllamaModel
 				if (!targetModelId) return
@@ -2082,10 +2113,29 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			[temperature, handleTemperatureSelect],
 		)
 
+		const contextCommitSeqRef = useRef(0)
+
 		const handleContextSizeSelect = useCallback(
-			async (newSize: number) => {
+			async (newSize: number, extraOllamaFields?: Partial<ApiConfiguration>) => {
 				const clamped = findNearestContextSize(newSize)
 				setContextSize(clamped)
+				const seq = ++contextCommitSeqRef.current
+
+				// Persist ollamaApiOptionsCtxNum atomically with any tuned-state fields FIRST so a
+				// stale React closure can never overwrite the new context size after commitModelSelection.
+				if (selectedProvider === "ollama") {
+					try {
+						await handleFieldsChange({
+							ollamaApiOptionsCtxNum: String(clamped),
+							...(extraOllamaFields ?? {}),
+						})
+					} catch (error) {
+						console.error("Failed to persist Ollama context size fields:", error)
+					}
+					if (seq !== contextCommitSeqRef.current) {
+						return
+					}
+				}
 
 				const targetModelId = selectedModelId || effectiveOllamaModel
 				if (targetModelId) {
@@ -2106,16 +2156,31 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						console.error("Failed to commit model context window override:", error)
 					}
 				}
+
+				if (selectedProvider === "ollama" && seq === contextCommitSeqRef.current && typeof readOllamaConfig === "function") {
+					void readOllamaConfig()
+				}
 			},
-			[selectedProvider, selectedModelId, effectiveOllamaModel, mode, temperature, thinkingEnabled],
+			[
+				selectedProvider,
+				selectedModelId,
+				effectiveOllamaModel,
+				mode,
+				temperature,
+				thinkingEnabled,
+				handleFieldsChange,
+				readOllamaConfig,
+			],
 		)
 
 		const handleReasoningToggle = useCallback(async () => {
 			const next = !thinkingEnabled
 			setThinkingEnabled(next)
-			void handleFieldChange("ollamaReasoning", next).catch((err) => {
+			try {
+				await handleFieldChange("ollamaReasoning", next)
+			} catch (err) {
 				console.error("Failed to update Ollama reasoning in config:", err)
-			})
+			}
 			try {
 				await ModelsServiceClient.writeProviderConfig(
 					WriteProviderConfigRequest.create({
@@ -2189,7 +2254,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			return findClosestContextSizeIndex(tunedContextSize)
 		}, [tunedContextSize])
 
-		// Sync tuned state from config on hydration or external config updates
+		// Sync tuned state from config on hydration or external config updates (e.g. Settings popup)
 		useEffect(() => {
 			if (isConfigTuned && apiConfiguration?.ollamaTunedContextSize) {
 				const snapped = findNearestContextSize(apiConfiguration.ollamaTunedContextSize)
@@ -2197,34 +2262,41 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				setContextSize(snapped)
 				setAutotuneStatusType("success")
 				setAutotuneButtonStatus("Tuned")
+			} else if (!isConfigTuned) {
+				setAutotuneStatusType((prev) => (prev === "success" ? "idle" : prev))
+				setAutotuneButtonStatus((prev) => (prev === "Tuned" ? null : prev))
+				if (!apiConfiguration?.ollamaTunedContextSize) {
+					setTunedContextSize(null)
+				}
 			}
 		}, [isConfigTuned, apiConfiguration?.ollamaTunedContextSize])
 
 		const handleContextSizeChange = useCallback(
 			async (newIndex: number) => {
 				const newSize = CONTEXT_SIZES[newIndex]
+				let tunedPatch: Partial<ApiConfiguration> | undefined
 				if (tunedContextSize !== null) {
 					if (newSize === tunedContextSize) {
 						setAutotuneStatusType("success")
 						setAutotuneButtonStatus("Tuned")
 						setAutotuneErrorTooltip(null)
 						if (selectedProvider === "ollama") {
-							void handleFieldsChange({
+							tunedPatch = {
 								ollamaIsTuned: true,
 								ollamaTunedContextSize: tunedContextSize,
 								ollamaTunedModel: effectiveOllamaModel,
-							}).catch((err) => console.error("Failed to update tuned status on context snap:", err))
+							}
 						}
 					} else {
 						setAutotuneStatusType("idle")
 						setAutotuneButtonStatus(null)
 						setAutotuneErrorTooltip(null)
 						if (selectedProvider === "ollama") {
-							void handleFieldsChange({
+							tunedPatch = {
 								ollamaIsTuned: false,
 								ollamaTunedContextSize: undefined,
 								ollamaTunedModel: undefined,
-							}).catch((err) => console.error("Failed to update tuned status on context change:", err))
+							}
 						}
 					}
 				} else if (autotuneStatusType === "error") {
@@ -2232,9 +2304,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 					setAutotuneButtonStatus(null)
 					setAutotuneErrorTooltip(null)
 				}
-				await handleContextSizeSelect(newSize)
+				await handleContextSizeSelect(newSize, tunedPatch)
 			},
-			[handleContextSizeSelect, tunedContextSize, autotuneStatusType, selectedProvider, handleFieldsChange, effectiveOllamaModel],
+			[handleContextSizeSelect, tunedContextSize, autotuneStatusType, selectedProvider, effectiveOllamaModel],
 		)
 
 		useEffect(() => {
@@ -2389,7 +2461,13 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						setAutotuneButtonStatus(`Applying ${formatContextSizeLabel(autotunedSize)}...`)
 						await probeFn(autotunedSize).catch(() => null)
 					}
-					await handleContextSizeSelect(autotunedSize)
+					// Persist context window AND tuned flags atomically so a stale closure
+					// cannot overwrite ollamaApiOptionsCtxNum with the previous value.
+					await handleContextSizeSelect(autotunedSize, {
+						ollamaIsTuned: true,
+						ollamaTunedContextSize: autotunedSize,
+						ollamaTunedModel: effectiveOllamaModel,
+					})
 				}
 
 				// Update Ollama GPU/CPU label to indicate 100% of GPU is utilized
@@ -2406,11 +2484,6 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				setTunedContextSize(autotunedSize)
 				setAutotuneStatusType("success")
 				setAutotuneButtonStatus("Tuned")
-				void handleFieldsChange({
-					ollamaIsTuned: true,
-					ollamaTunedContextSize: autotunedSize,
-					ollamaTunedModel: effectiveOllamaModel,
-				}).catch((err) => console.error("Failed to persist autotune status:", err))
 				// Stays tuned and green permanently
 			} catch (err: unknown) {
 				const errorObj = err as { message?: string }
@@ -2511,11 +2584,12 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		])
 
 		const handleResetDefaults = useCallback(() => {
-			const defaultTemp = 0.8
+			// Cross-model sampling defaults tuned for Qwen 3/3.5/4 and modern local reasoning/coding models
+			const defaultTemp = 0.7
 			const defaultMinP = 0.0
-			const defaultTopP = 0.9
-			const defaultTopK = 40
-			const defaultRepeatPenalty = 1.1
+			const defaultTopP = 0.95
+			const defaultTopK = 20
+			const defaultRepeatPenalty = 1.0
 			const defaultNumPredict = -1
 			const defaultNumGpu = -1
 			const defaultGpuMode = "auto" as const

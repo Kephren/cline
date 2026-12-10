@@ -37,16 +37,30 @@ export async function commitModelSelection(
 		}
 		if (providerId.toString() === "ollama") {
 			const ctx = selection.overrides?.contextWindow ?? resolved?.modelInfo?.contextWindow
+			const providerPatch: { contextWindow?: number; reasoning?: { enabled: boolean } } = {}
 			if (typeof ctx === "number" && ctx > 0) {
 				updates.ollamaApiOptionsCtxNum = String(ctx)
+				providerPatch.contextWindow = Math.floor(ctx)
 			}
-			const temp = selection.overrides?.temperature ?? resolved?.modelInfo?.temperature
+			const temp =
+				selection.overrides?.temperature ??
+				(typeof resolved?.modelInfo?.temperature === "number" &&
+				Number.isFinite(resolved.modelInfo.temperature) &&
+				(previousApiConfiguration?.ollamaTemperature === undefined || resolved.modelInfo.temperature > 0)
+					? resolved.modelInfo.temperature
+					: undefined)
 			if (typeof temp === "number" && Number.isFinite(temp)) {
 				updates.ollamaTemperature = temp
 			}
 			const reasoning = selection.overrides?.supportsReasoning ?? resolved?.modelInfo?.supportsReasoning
 			if (typeof reasoning === "boolean") {
 				updates.ollamaReasoning = reasoning
+				providerPatch.reasoning = { enabled: reasoning }
+			}
+			// Keep providers.json (ProviderConfigStore) in lockstep with models.json and
+			// globalState so Settings, Chat Area, and resolveOllamaProviderConfig never drift.
+			if (Object.keys(providerPatch).length > 0 && typeof controller.getProviderConfigStore().write === "function") {
+				controller.getProviderConfigStore().write(providerId, providerPatch)
 			}
 		}
 		controller.stateManager.setGlobalStateBatch(updates)
