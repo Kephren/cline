@@ -834,17 +834,45 @@ describe("AgentRuntime", () => {
 	it("fails once repeated output-token-limit cut-offs exhaust recovery", async () => {
 		const cutoff = () => [
 			{ type: "reasoning-delta" as const, text: "thinking..." },
+			{
+				type: "usage" as const,
+				usage: { inputTokens: 12000, outputTokens: 128 },
+			},
 			{ type: "finish" as const, reason: "max-tokens" as const },
 		];
-		// Initial attempt + 3 recovery retries all cut off = 4 requests, then fail.
-		const model = new ScriptedModel([cutoff, cutoff, cutoff, cutoff]);
+		// Initial attempt + 6 recovery retries all cut off = 7 requests, then fail.
+		const model = new ScriptedModel([
+			cutoff,
+			cutoff,
+			cutoff,
+			cutoff,
+			cutoff,
+			cutoff,
+			cutoff,
+		]);
 		const runtime = new AgentRuntime({ model });
+		const notices: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
+		runtime.subscribe((event) => {
+			if (event.type === "status-notice") {
+				notices.push({
+					message: event.message,
+					metadata: event.metadata as Record<string, unknown> | undefined,
+				});
+			}
+		});
 
 		const result = await runtime.run("Hi");
 
 		expect(result.status).toBe("failed");
 		expect(result.error?.message).toContain("maximum output token limit");
-		expect(model.requests).toHaveLength(4);
+		expect(model.requests).toHaveLength(7);
+		expect(notices[0]?.message).toContain("input: 12,000, output: 128 tokens");
+		expect(notices[0]?.metadata).toMatchObject({
+			kind: "max_tokens_recovery",
+			inputTokens: 12000,
+			outputTokens: 128,
+			maxRetries: 6,
+		});
 	});
 
 	it("recovers a max-tokens-truncated text turn with a forced compaction and one retry", async () => {

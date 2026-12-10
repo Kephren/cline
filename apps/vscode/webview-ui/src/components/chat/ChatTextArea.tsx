@@ -1,3 +1,4 @@
+import type { ApiConfiguration } from "@shared/api"
 import { mentionRegex, mentionRegexGlobal } from "@shared/context-mentions"
 import { StringRequest } from "@shared/proto/cline/common"
 import { FileSearchRequest, FileSearchType, RelativePathsRequest } from "@shared/proto/cline/file"
@@ -1394,12 +1395,12 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		})
 		const [isUnloadingOllama, setIsUnloadingOllama] = useState(false)
 
-		// Keep ollamaConfig in sync whenever apiConfiguration.ollamaBaseUrl changes
+		// Keep ollamaConfig in sync whenever Ollama base URL or context window changes
 		useEffect(() => {
 			if (selectedProvider === "ollama" && typeof readOllamaConfig === "function") {
 				void readOllamaConfig()
 			}
-		}, [selectedProvider, apiConfiguration?.ollamaBaseUrl, readOllamaConfig])
+		}, [selectedProvider, apiConfiguration?.ollamaBaseUrl, apiConfiguration?.ollamaApiOptionsCtxNum, readOllamaConfig])
 
 		const ollamaBaseUrl = (apiConfiguration?.ollamaBaseUrl || ollamaConfig?.baseUrl || "")?.trim()
 
@@ -1501,9 +1502,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 			try {
 				const p = localStorage.getItem("cline:ollama:topP")
-				return p ? Number.parseFloat(p) : 0.9
+				return p ? Number.parseFloat(p) : 0.95
 			} catch {
-				return 0.9
+				return 0.95
 			}
 		})
 
@@ -1513,9 +1514,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 			try {
 				const k = localStorage.getItem("cline:ollama:topK")
-				return k ? Number.parseInt(k, 10) : 40
+				return k ? Number.parseInt(k, 10) : 20
 			} catch {
-				return 40
+				return 20
 			}
 		})
 
@@ -1585,9 +1586,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 			try {
 				const r = localStorage.getItem("cline:ollama:repeatPenalty")
-				return r ? Number.parseFloat(r) : 1.1
+				return r ? Number.parseFloat(r) : 1.0
 			} catch {
-				return 1.1
+				return 1.0
 			}
 		})
 
@@ -1622,39 +1623,74 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		}, [handleFieldChange])
 
 		// Runtime model options: max generation tokens (num_predict) & GPU offload layers (num_gpu)
+		// -1 for numPredict means unlimited (Ollama default); -1 for numGpu means Auto (let Ollama decide GPU/CPU split).
 		const [numPredict, setNumPredict] = useState<number>(() => {
 			if (typeof apiConfiguration?.ollamaNumPredict === "number" && Number.isFinite(apiConfiguration.ollamaNumPredict)) {
-				return apiConfiguration.ollamaNumPredict
+				return apiConfiguration.ollamaNumPredict > 0 ? Math.floor(apiConfiguration.ollamaNumPredict) : -1
 			}
 			try {
+				const migrated = localStorage.getItem("cline:ollama:numPredictMigratedV1")
 				const val = localStorage.getItem("cline:ollama:numPredict")
-				return val ? Number.parseInt(val, 10) : 128
+				if (!migrated) {
+					localStorage.setItem("cline:ollama:numPredictMigratedV1", "1")
+					if (val === "128" || val === "0") {
+						localStorage.setItem("cline:ollama:numPredict", "-1")
+						return -1
+					}
+				}
+				if (val) {
+					const parsed = Number.parseInt(val, 10)
+					if (!Number.isNaN(parsed)) {
+						return parsed > 0 ? parsed : -1
+					}
+				}
+				return -1
 			} catch {
-				return 128
+				return -1
+			}
+		})
+
+		const [gpuOffloadMode, setGpuOffloadMode] = useState<"auto" | "full" | "custom">(() => {
+			if (typeof apiConfiguration?.ollamaNumGpu === "number" && Number.isFinite(apiConfiguration.ollamaNumGpu)) {
+				if (apiConfiguration.ollamaNumGpu < 0) return "auto"
+				if (apiConfiguration.ollamaNumGpu >= 99) return "full"
+				return "custom"
+			}
+			try {
+				const savedMode = localStorage.getItem("cline:ollama:gpuMode")
+				if (savedMode === "auto" || savedMode === "full" || savedMode === "custom") {
+					return savedMode
+				}
+				const val = localStorage.getItem("cline:ollama:numGpu")
+				if (val !== null) {
+					const parsed = Number.parseInt(val, 10)
+					if (!Number.isNaN(parsed)) {
+						if (parsed < 0) return "auto"
+						if (parsed >= 99) return "full"
+						return "custom"
+					}
+				}
+				return "auto"
+			} catch {
+				return "auto"
 			}
 		})
 
 		const [numGpu, setNumGpu] = useState<number>(() => {
 			if (typeof apiConfiguration?.ollamaNumGpu === "number" && Number.isFinite(apiConfiguration.ollamaNumGpu)) {
-				return Math.max(0, Math.min(99, apiConfiguration.ollamaNumGpu))
+				return apiConfiguration.ollamaNumGpu >= 0 ? Math.min(99, apiConfiguration.ollamaNumGpu) : 0
 			}
 			try {
 				const val = localStorage.getItem("cline:ollama:numGpu")
-				return val ? Number.parseInt(val, 10) : 99
+				if (val !== null) {
+					const parsed = Number.parseInt(val, 10)
+					if (!Number.isNaN(parsed) && parsed >= 0) {
+						return Math.min(99, parsed)
+					}
+				}
+				return 0
 			} catch {
-				return 99
-			}
-		})
-
-		const [fullGpu, setFullGpu] = useState<boolean>(() => {
-			if (typeof apiConfiguration?.ollamaNumGpu === "number") {
-				return apiConfiguration.ollamaNumGpu >= 99
-			}
-			try {
-				const val = localStorage.getItem("cline:ollama:fullGpu")
-				return val === null ? true : val === "true"
-			} catch {
-				return true
+				return 0
 			}
 		})
 
@@ -1663,55 +1699,66 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 		useEffect(() => {
 			if (typeof apiConfiguration?.ollamaNumPredict === "number" && Number.isFinite(apiConfiguration.ollamaNumPredict)) {
-				setNumPredict(apiConfiguration.ollamaNumPredict)
+				setNumPredict(apiConfiguration.ollamaNumPredict > 0 ? Math.floor(apiConfiguration.ollamaNumPredict) : -1)
 			}
 		}, [apiConfiguration?.ollamaNumPredict])
 
 		useEffect(() => {
 			if (typeof apiConfiguration?.ollamaNumGpu === "number" && Number.isFinite(apiConfiguration.ollamaNumGpu)) {
-				setNumGpu(apiConfiguration.ollamaNumGpu)
-				setFullGpu(apiConfiguration.ollamaNumGpu >= 99)
+				if (apiConfiguration.ollamaNumGpu < 0) {
+					setGpuOffloadMode("auto")
+				} else if (apiConfiguration.ollamaNumGpu >= 99) {
+					setGpuOffloadMode("full")
+					setNumGpu(99)
+				} else {
+					setGpuOffloadMode("custom")
+					setNumGpu(apiConfiguration.ollamaNumGpu)
+				}
 			}
 		}, [apiConfiguration?.ollamaNumGpu])
 
 		const handleNumPredictChange = useCallback((val: number) => {
-			setNumPredict(val)
+			const normalized = Number.isFinite(val) && val > 0 ? Math.floor(val) : -1
+			setNumPredict(normalized)
 			try {
-				localStorage.setItem("cline:ollama:numPredict", String(val))
+				localStorage.setItem("cline:ollama:numPredict", String(normalized))
 			} catch {}
-			void handleFieldChange("ollamaNumPredict", val).catch((err) => {
+			void handleFieldChange("ollamaNumPredict", normalized).catch((err) => {
 				console.error("Failed to persist ollamaNumPredict:", err)
 			})
 		}, [handleFieldChange])
 
 		const handleNumGpuChange = useCallback((val: number) => {
 			const clamped = Math.max(0, Math.min(99, val))
+			const nextMode: "full" | "custom" = clamped >= 99 ? "full" : "custom"
 			setNumGpu(clamped)
-			setFullGpu(clamped >= 99)
+			setGpuOffloadMode(nextMode)
 			try {
 				localStorage.setItem("cline:ollama:numGpu", String(clamped))
-				localStorage.setItem("cline:ollama:fullGpu", String(clamped >= 99))
+				localStorage.setItem("cline:ollama:gpuMode", nextMode)
 			} catch {}
 			void handleFieldChange("ollamaNumGpu", clamped).catch((err) => {
 				console.error("Failed to persist ollamaNumGpu:", err)
 			})
 		}, [handleFieldChange])
 
-		const handleFullGpuToggle = useCallback(() => {
-			setFullGpu((prev) => {
-				const next = !prev
-				const nextNumGpu = next ? 99 : 0
-				setNumGpu(nextNumGpu)
+		const handleGpuOffloadModeChange = useCallback(
+			(nextMode: "auto" | "full" | "custom") => {
+				setGpuOffloadMode(nextMode)
+				const nextNumGpu = nextMode === "auto" ? -1 : nextMode === "full" ? 99 : Math.max(0, Math.min(98, numGpu >= 99 ? 0 : numGpu))
+				if (nextMode !== "auto") {
+					setNumGpu(nextNumGpu)
+				}
 				try {
-					localStorage.setItem("cline:ollama:fullGpu", String(next))
+					localStorage.setItem("cline:ollama:gpuMode", nextMode)
 					localStorage.setItem("cline:ollama:numGpu", String(nextNumGpu))
 				} catch {}
 				void handleFieldChange("ollamaNumGpu", nextNumGpu).catch((err) => {
 					console.error("Failed to persist ollamaNumGpu:", err)
 				})
-				return next
-			})
-		}, [handleFieldChange])
+			},
+			[handleFieldChange, numGpu],
+		)
 
 		const isFirstModelLoadRef = useRef(true)
 		const lastAppliedModelRef = useRef<string | undefined>(selectedModelId)
@@ -1939,7 +1986,12 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				return ctxNum
 			}
 
-			// 3. Fallback to ollamaTunedContextSize only if explicitly tuned
+			// 3. Fallback to providers.json contextWindow (read via useProviderConfig)
+			if (typeof ollamaConfig?.contextWindow === "number" && Number.isFinite(ollamaConfig.contextWindow) && ollamaConfig.contextWindow > 0) {
+				return ollamaConfig.contextWindow
+			}
+
+			// 4. Fallback to ollamaTunedContextSize only if explicitly tuned
 			if (
 				Boolean(apiConfiguration?.ollamaIsTuned) &&
 				typeof apiConfiguration?.ollamaTunedContextSize === "number" &&
@@ -1956,6 +2008,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			apiConfiguration?.ollamaTunedModel,
 			effectiveOllamaModel,
 			apiConfiguration?.ollamaApiOptionsCtxNum,
+			ollamaConfig?.contextWindow,
 		])
 
 		// Context Size Slider state & sync
@@ -1989,37 +2042,46 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			}
 		}, [effectiveContextSize])
 
-		// Temperature state & sync
+		// Temperature state & sync (default 0.7 works cleanly across Qwen 3/3.5/4 and other modern local models)
 		const modelTemp = selectedModelInfo?.temperature
 		const configTemp = apiConfiguration?.ollamaTemperature
 		const [temperature, setTemperature] = useState<number>(() => {
 			if (typeof configTemp === "number" && Number.isFinite(configTemp)) {
 				return Math.max(0, Math.min(2, configTemp))
 			}
-			if (typeof modelTemp === "number" && Number.isFinite(modelTemp)) {
+			if (typeof modelTemp === "number" && Number.isFinite(modelTemp) && (selectedProvider !== "ollama" || modelTemp > 0)) {
 				return Math.max(0, Math.min(2, modelTemp))
 			}
-			return 0.8
+			return 0.7
 		})
 
 		useEffect(() => {
 			if (typeof apiConfiguration?.ollamaTemperature === "number" && Number.isFinite(apiConfiguration.ollamaTemperature)) {
 				setTemperature(Math.max(0, Math.min(2, apiConfiguration.ollamaTemperature)))
-			} else if (typeof modelTemp === "number" && Number.isFinite(modelTemp)) {
+			} else if (
+				typeof modelTemp === "number" &&
+				Number.isFinite(modelTemp) &&
+				(selectedProvider !== "ollama" || modelTemp > 0)
+			) {
 				setTemperature(Math.max(0, Math.min(2, modelTemp)))
 			} else {
-				setTemperature(0.8)
+				setTemperature(0.7)
 			}
-		}, [apiConfiguration?.ollamaTemperature, modelTemp])
+		}, [apiConfiguration?.ollamaTemperature, modelTemp, selectedProvider])
 
 		const handleTemperatureSelect = useCallback(
 			async (newTemp: number) => {
 				const clamped = Math.max(0, Math.min(2, Math.round(newTemp * 10) / 10))
 				setTemperature(clamped)
 				if (selectedProvider === "ollama") {
-					void handleFieldChange("ollamaTemperature", clamped).catch((err) => {
+					try {
+						localStorage.setItem("cline:ollama:temperature", String(clamped))
+					} catch {}
+					try {
+						await handleFieldChange("ollamaTemperature", clamped)
+					} catch (err) {
 						console.error("Failed to persist ollamaTemperature:", err)
-					})
+					}
 				}
 				const targetModelId = selectedModelId || effectiveOllamaModel
 				if (!targetModelId) return
@@ -2051,10 +2113,29 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			[temperature, handleTemperatureSelect],
 		)
 
+		const contextCommitSeqRef = useRef(0)
+
 		const handleContextSizeSelect = useCallback(
-			async (newSize: number) => {
+			async (newSize: number, extraOllamaFields?: Partial<ApiConfiguration>) => {
 				const clamped = findNearestContextSize(newSize)
 				setContextSize(clamped)
+				const seq = ++contextCommitSeqRef.current
+
+				// Persist ollamaApiOptionsCtxNum atomically with any tuned-state fields FIRST so a
+				// stale React closure can never overwrite the new context size after commitModelSelection.
+				if (selectedProvider === "ollama") {
+					try {
+						await handleFieldsChange({
+							ollamaApiOptionsCtxNum: String(clamped),
+							...(extraOllamaFields ?? {}),
+						})
+					} catch (error) {
+						console.error("Failed to persist Ollama context size fields:", error)
+					}
+					if (seq !== contextCommitSeqRef.current) {
+						return
+					}
+				}
 
 				const targetModelId = selectedModelId || effectiveOllamaModel
 				if (targetModelId) {
@@ -2075,16 +2156,31 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						console.error("Failed to commit model context window override:", error)
 					}
 				}
+
+				if (selectedProvider === "ollama" && seq === contextCommitSeqRef.current && typeof readOllamaConfig === "function") {
+					void readOllamaConfig()
+				}
 			},
-			[selectedProvider, selectedModelId, effectiveOllamaModel, mode, temperature, thinkingEnabled],
+			[
+				selectedProvider,
+				selectedModelId,
+				effectiveOllamaModel,
+				mode,
+				temperature,
+				thinkingEnabled,
+				handleFieldsChange,
+				readOllamaConfig,
+			],
 		)
 
 		const handleReasoningToggle = useCallback(async () => {
 			const next = !thinkingEnabled
 			setThinkingEnabled(next)
-			void handleFieldChange("ollamaReasoning", next).catch((err) => {
+			try {
+				await handleFieldChange("ollamaReasoning", next)
+			} catch (err) {
 				console.error("Failed to update Ollama reasoning in config:", err)
-			})
+			}
 			try {
 				await ModelsServiceClient.writeProviderConfig(
 					WriteProviderConfigRequest.create({
@@ -2158,7 +2254,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			return findClosestContextSizeIndex(tunedContextSize)
 		}, [tunedContextSize])
 
-		// Sync tuned state from config on hydration or external config updates
+		// Sync tuned state from config on hydration or external config updates (e.g. Settings popup)
 		useEffect(() => {
 			if (isConfigTuned && apiConfiguration?.ollamaTunedContextSize) {
 				const snapped = findNearestContextSize(apiConfiguration.ollamaTunedContextSize)
@@ -2166,34 +2262,41 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				setContextSize(snapped)
 				setAutotuneStatusType("success")
 				setAutotuneButtonStatus("Tuned")
+			} else if (!isConfigTuned) {
+				setAutotuneStatusType((prev) => (prev === "success" ? "idle" : prev))
+				setAutotuneButtonStatus((prev) => (prev === "Tuned" ? null : prev))
+				if (!apiConfiguration?.ollamaTunedContextSize) {
+					setTunedContextSize(null)
+				}
 			}
 		}, [isConfigTuned, apiConfiguration?.ollamaTunedContextSize])
 
 		const handleContextSizeChange = useCallback(
 			async (newIndex: number) => {
 				const newSize = CONTEXT_SIZES[newIndex]
+				let tunedPatch: Partial<ApiConfiguration> | undefined
 				if (tunedContextSize !== null) {
 					if (newSize === tunedContextSize) {
 						setAutotuneStatusType("success")
 						setAutotuneButtonStatus("Tuned")
 						setAutotuneErrorTooltip(null)
 						if (selectedProvider === "ollama") {
-							void handleFieldsChange({
+							tunedPatch = {
 								ollamaIsTuned: true,
 								ollamaTunedContextSize: tunedContextSize,
 								ollamaTunedModel: effectiveOllamaModel,
-							}).catch((err) => console.error("Failed to update tuned status on context snap:", err))
+							}
 						}
 					} else {
 						setAutotuneStatusType("idle")
 						setAutotuneButtonStatus(null)
 						setAutotuneErrorTooltip(null)
 						if (selectedProvider === "ollama") {
-							void handleFieldsChange({
+							tunedPatch = {
 								ollamaIsTuned: false,
 								ollamaTunedContextSize: undefined,
 								ollamaTunedModel: undefined,
-							}).catch((err) => console.error("Failed to update tuned status on context change:", err))
+							}
 						}
 					}
 				} else if (autotuneStatusType === "error") {
@@ -2201,9 +2304,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 					setAutotuneButtonStatus(null)
 					setAutotuneErrorTooltip(null)
 				}
-				await handleContextSizeSelect(newSize)
+				await handleContextSizeSelect(newSize, tunedPatch)
 			},
-			[handleContextSizeSelect, tunedContextSize, autotuneStatusType, selectedProvider, handleFieldsChange, effectiveOllamaModel],
+			[handleContextSizeSelect, tunedContextSize, autotuneStatusType, selectedProvider, effectiveOllamaModel],
 		)
 
 		useEffect(() => {
@@ -2358,7 +2461,13 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						setAutotuneButtonStatus(`Applying ${formatContextSizeLabel(autotunedSize)}...`)
 						await probeFn(autotunedSize).catch(() => null)
 					}
-					await handleContextSizeSelect(autotunedSize)
+					// Persist context window AND tuned flags atomically so a stale closure
+					// cannot overwrite ollamaApiOptionsCtxNum with the previous value.
+					await handleContextSizeSelect(autotunedSize, {
+						ollamaIsTuned: true,
+						ollamaTunedContextSize: autotunedSize,
+						ollamaTunedModel: effectiveOllamaModel,
+					})
 				}
 
 				// Update Ollama GPU/CPU label to indicate 100% of GPU is utilized
@@ -2375,11 +2484,6 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				setTunedContextSize(autotunedSize)
 				setAutotuneStatusType("success")
 				setAutotuneButtonStatus("Tuned")
-				void handleFieldsChange({
-					ollamaIsTuned: true,
-					ollamaTunedContextSize: autotunedSize,
-					ollamaTunedModel: effectiveOllamaModel,
-				}).catch((err) => console.error("Failed to persist autotune status:", err))
 				// Stays tuned and green permanently
 			} catch (err: unknown) {
 				const errorObj = err as { message?: string }
@@ -2445,7 +2549,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						baseUrl: ollamaBaseUrl,
 						modelName: targetModel,
 						contextWindow: contextSize > 0 ? contextSize : 0,
-						numGpu: fullGpu ? 99 : numGpu,
+						numGpu: gpuOffloadMode === "auto" ? undefined : gpuOffloadMode === "full" ? 99 : numGpu,
 						numPredict: numPredict,
 						keepAlive: "10m",
 						topP: typeof topP === "number" && topP > 0 ? topP : undefined,
@@ -2470,7 +2574,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			effectiveOllamaModel,
 			selectedModelId,
 			contextSize,
-			fullGpu,
+			gpuOffloadMode,
 			numGpu,
 			numPredict,
 			topP,
@@ -2480,14 +2584,15 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		])
 
 		const handleResetDefaults = useCallback(() => {
-			const defaultTemp = 0.8
+			// Cross-model sampling defaults tuned for Qwen 3/3.5/4 and modern local reasoning/coding models
+			const defaultTemp = 0.7
 			const defaultMinP = 0.0
-			const defaultTopP = 0.9
-			const defaultTopK = 40
-			const defaultRepeatPenalty = 1.1
-			const defaultNumPredict = 128
-			const defaultNumGpu = 99
-			const defaultFullGpu = true
+			const defaultTopP = 0.95
+			const defaultTopK = 20
+			const defaultRepeatPenalty = 1.0
+			const defaultNumPredict = -1
+			const defaultNumGpu = -1
+			const defaultGpuMode = "auto" as const
 			const defaultSeedEnabled = false
 			const defaultSeedValue = 42
 			const defaultThinking =
@@ -2501,8 +2606,8 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			setTopK(defaultTopK)
 			setRepeatPenalty(defaultRepeatPenalty)
 			setNumPredict(defaultNumPredict)
-			setNumGpu(defaultNumGpu)
-			setFullGpu(defaultFullGpu)
+			setNumGpu(0)
+			setGpuOffloadMode(defaultGpuMode)
 			setSeedEnabled(defaultSeedEnabled)
 			setSeedValue(defaultSeedValue)
 			setThinkingEnabled(defaultThinking)
@@ -2515,7 +2620,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				localStorage.setItem("cline:ollama:repeatPenalty", String(defaultRepeatPenalty))
 				localStorage.setItem("cline:ollama:numPredict", String(defaultNumPredict))
 				localStorage.setItem("cline:ollama:numGpu", String(defaultNumGpu))
-				localStorage.setItem("cline:ollama:fullGpu", String(defaultFullGpu))
+				localStorage.setItem("cline:ollama:gpuMode", defaultGpuMode)
 				localStorage.setItem("cline:ollama:seedEnabled", String(defaultSeedEnabled))
 				localStorage.setItem("cline:ollama:seedValue", String(defaultSeedValue))
 			} catch {}
@@ -3767,7 +3872,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-[var(--vscode-input-border)] bg-transparent hover:bg-[var(--vscode-toolbar-hoverBackground)] text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)] text-[10px] font-mono transition-colors cursor-pointer select-none shrink-0"
 							data-testid="ollama-reset-defaults-button"
 							onClick={handleResetDefaults}
-							title="Reset all settings to recommended defaults:&#10;Temp: 0.8, Min-P: 0.00, Top-P: 0.90, Top-K: 40, Repeat: 1.10&#10;Predict: 128, GPU: Full (99), Seed: Off, Think: Default"
+							title="Reset all settings to recommended defaults:&#10;Temp: 0.8, Min-P: 0.00, Top-P: 0.90, Top-K: 40, Repeat: 1.10&#10;Predict: -1 (Unlimited), GPU: Auto, Seed: Off, Think: Default"
 							type="button">
 							<RotateCcwIcon size={10} />
 							<span>Defaults</span>
@@ -3849,7 +3954,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						{/* Max Generation Tokens (num_predict) */}
 						<div
 							className="flex items-center rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[10px] font-mono shrink-0 select-none overflow-hidden h-5"
-							title="Max Generation Tokens (num_predict): limits maximum tokens generated (-1 for unlimited, default 128)">
+							title="Max Generation Tokens (num_predict): limits maximum tokens generated (-1 for unlimited, default -1)">
 							<div
 								className="pl-1.5 pr-0.5 text-[var(--vscode-descriptionForeground)] flex items-center gap-1 cursor-help"
 								title={`Max Tokens: ${numPredict === -1 ? "Unlimited (-1)" : numPredict}`}>
@@ -3901,27 +4006,54 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							</button>
 						</div>
 
-						{/* Full GPU Toggle & Layer Stepper */}
-						<button
-							aria-label={fullGpu ? "Custom GPU layers" : "Full GPU offload"}
-							className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors cursor-pointer select-none ${
-								fullGpu
-									? "bg-[var(--vscode-button-secondaryBackground)] border-[var(--vscode-button-border,var(--vscode-button-secondaryBackground))] text-[var(--vscode-button-secondaryForeground)]"
-									: "bg-transparent border-[var(--vscode-input-border)] text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
-							}`}
-							data-testid="ollama-full-gpu-toggle"
-							onClick={handleFullGpuToggle}
-							title={
-								fullGpu
-									? "Full GPU Offload: 99 layers (all layers on GPU)\nClick to set custom layer count"
-									: `Custom GPU Layers: ${numGpu} layers\nClick for Full GPU (99)`
-							}
-							type="button">
-							<CpuIcon size={11} />
-							<span>GPU: {fullGpu ? "Full (99)" : `${numGpu}L`}</span>
-						</button>
+						{/* GPU Offload Mode: Auto (Ollama decides) / Full (99) / Custom Layer Count */}
+						<div
+							className="flex items-center rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[10px] font-mono shrink-0 select-none overflow-hidden h-5"
+							data-testid="ollama-gpu-mode-group"
+							title="GPU Offload Mode (num_gpu): Auto lets Ollama balance layers between GPU and CPU; Full forces 99 layers onto GPU; Custom sets exact GPU layer count.">
+							<button
+								aria-label="Auto GPU offload"
+								className={`px-1.5 h-full flex items-center gap-1 transition-colors cursor-pointer border-0 ${
+									gpuOffloadMode === "auto"
+										? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+										: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+								}`}
+								data-testid="ollama-gpu-mode-auto"
+								onClick={() => handleGpuOffloadModeChange("auto")}
+								title="Auto: Let Ollama automatically decide how to balance layers between GPU and CPU"
+								type="button">
+								<CpuIcon size={10} />
+								<span>Auto</span>
+							</button>
+							<button
+								aria-label="Full GPU offload"
+								className={`px-1.5 h-full flex items-center transition-colors cursor-pointer border-0 border-l border-[var(--vscode-input-border)] ${
+									gpuOffloadMode === "full"
+										? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+										: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+								}`}
+								data-testid="ollama-gpu-mode-full"
+								onClick={() => handleGpuOffloadModeChange("full")}
+								title="Full GPU (99): Force all model layers onto GPU"
+								type="button">
+								<span>Full</span>
+							</button>
+							<button
+								aria-label="Custom GPU layers"
+								className={`px-1.5 h-full flex items-center transition-colors cursor-pointer border-0 border-l border-[var(--vscode-input-border)] ${
+									gpuOffloadMode === "custom"
+										? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+										: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+								}`}
+								data-testid="ollama-gpu-mode-custom"
+								onClick={() => handleGpuOffloadModeChange("custom")}
+								title={`Custom GPU Layers: ${numGpu}L (0 = CPU only)`}
+								type="button">
+								<span>{gpuOffloadMode === "custom" ? `${numGpu}L` : "Layers"}</span>
+							</button>
+						</div>
 
-						{!fullGpu && (
+						{gpuOffloadMode === "custom" && (
 							<div
 								className="flex items-center rounded border border-[var(--vscode-input-border)] bg-[var(--vscode-input-background)] text-[10px] font-mono shrink-0 select-none overflow-hidden h-5"
 								title="GPU Offload Layers (num_gpu): 0 to 99 layers">

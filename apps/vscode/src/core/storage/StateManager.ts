@@ -104,6 +104,20 @@ export class StateManager {
 			const secrets = readSecretsFromStorage(storage.secrets)
 			const workspaceState = readWorkspaceStateFromStorage(storage.workspaceState)
 
+			// One-time migration: earlier fork builds defaulted ollamaNumPredict to 128,
+			// which truncates agentic/reasoning turns after 128 tokens (and 0 means 0 tokens
+			// in Ollama). Reset legacy 128/0 values to -1 (unlimited up to num_ctx) once.
+			if (!storage.globalState.get<boolean>("ollamaNumPredictLegacy128Migrated")) {
+				if (globalState.ollamaNumPredict === 128 || globalState.ollamaNumPredict === 0) {
+					Logger.info(
+						`[StateManager] Migrating legacy ollamaNumPredict (${globalState.ollamaNumPredict}) to -1 (unlimited)`,
+					)
+					globalState.ollamaNumPredict = -1
+					await storage.globalState.update("ollamaNumPredict", -1)
+				}
+				await storage.globalState.update("ollamaNumPredictLegacy128Migrated", true)
+			}
+
 			// Populate the cache with all extension state and secrets fields
 			// Use populate method to avoid triggering persistence during initialization
 			StateManager.instance.populateCache(globalState, secrets, workspaceState)

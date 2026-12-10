@@ -1135,7 +1135,7 @@ export function createShellExecutor(
 ): ShellExecutor {
 	const {
 		shell = getDefaultShell(process.platform),
-		timeoutMs = 30000,
+		timeoutMs = 300_000,
 		env = {},
 		combineOutput = true,
 		executionController,

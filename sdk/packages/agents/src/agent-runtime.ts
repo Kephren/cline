@@ -69,7 +69,7 @@ const MAX_TOKENS_INCOMPLETE_TURN_MESSAGE =
  * of consecutive cut-off turns — a single over-long response recovers, while a
  * model that keeps overflowing still ends rather than looping forever.
  */
-const MAX_TOKENS_RECOVERY_LIMIT = 3;
+const MAX_TOKENS_RECOVERY_LIMIT = 6;
 /** Nudge appended after an output-limit cut-off, asking for more concise output. */
 const MAX_TOKENS_RECOVERY_NUDGE =
 	"Your previous response was cut off because it reached the model's output-token limit before finishing. Keep responses concise: take one small step at a time, avoid long explanations, and write large files or command output in smaller chunks across multiple tool calls.";
@@ -862,8 +862,13 @@ export class AgentRuntime {
 				// A fresh error slate per turn: nothing from a previous turn may leak
 				// into this turn's error classification or retry decision.
 				this.resetLastError();
+				const outputTokensBeforeTurn = this.state.usage.outputTokens;
 				const { message, finishReason, interrupted } =
 					await this.generateAssistantMessageWithProviderRetry();
+				const turnOutputTokens = Math.max(
+					0,
+					this.state.usage.outputTokens - outputTokensBeforeTurn,
+				);
 				if (interrupted && message.content.length === 0) {
 					await this.emit({
 						type: "turn-finished",
@@ -936,7 +941,12 @@ export class AgentRuntime {
 				}
 
 				if (finishReason === "max-tokens" && toolCalls.length === 0) {
-					if (await this.recoverFromIncompleteMaxTokensTurn()) {
+					if (
+						await this.recoverFromIncompleteMaxTokensTurn({
+							inputTokens: this.state.lastRequestInputTokens,
+							outputTokens: turnOutputTokens,
+						})
+					) {
 						await this.emit({
 							type: "turn-finished",
 							snapshot: this.snapshot(),
@@ -1173,15 +1183,24 @@ export class AgentRuntime {
 	 * up to MAX_TOKENS_RECOVERY_LIMIT consecutive times. Returns false once the
 	 * limit is exhausted so the run fails instead of looping.
 	 */
-	private async recoverFromIncompleteMaxTokensTurn(): Promise<boolean> {
+	private async recoverFromIncompleteMaxTokensTurn(diagnostics?: {
+		inputTokens?: number;
+		outputTokens?: number;
+	}): Promise<boolean> {
 		if (this.maxTokensRecoveryCount >= MAX_TOKENS_RECOVERY_LIMIT) {
 			return false;
 		}
 		this.maxTokensRecoveryCount += 1;
+		const inputTokens = diagnostics?.inputTokens ?? 0;
+		const outputTokens = diagnostics?.outputTokens ?? 0;
+		const tokenDetail =
+			inputTokens > 0 || outputTokens > 0
+				? ` (input: ${inputTokens.toLocaleString()}, output: ${outputTokens.toLocaleString()} tokens)`
+				: "";
 		await this.emit({
 			type: "status-notice",
 			snapshot: this.snapshot(),
-			message: `output-token limit reached before a tool call — nudging for a more concise response (attempt ${this.maxTokensRecoveryCount}/${MAX_TOKENS_RECOVERY_LIMIT})`,
+			message: `output-token limit reached before a tool call${tokenDetail} — nudging for a more concise response (attempt ${this.maxTokensRecoveryCount}/${MAX_TOKENS_RECOVERY_LIMIT})`,
 			metadata: {
 				kind: "max_tokens_recovery",
 				reason: "max_tokens_recovery",
@@ -1189,6 +1208,8 @@ export class AgentRuntime {
 				iteration: this.state.iteration,
 				attempt: this.maxTokensRecoveryCount,
 				maxRetries: MAX_TOKENS_RECOVERY_LIMIT,
+				...(inputTokens > 0 ? { inputTokens } : {}),
+				...(outputTokens > 0 ? { outputTokens } : {}),
 			},
 		});
 		await this.addUserReminderMessage(MAX_TOKENS_RECOVERY_NUDGE);

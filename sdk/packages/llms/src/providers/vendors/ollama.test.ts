@@ -73,10 +73,10 @@ describe("readOllamaTimeoutMs", () => {
 		);
 	});
 
-	it("defaults to 5 minutes so model cold loads don't hit a timeout error", () => {
+	it("defaults to 30 minutes so model cold loads and large prefills don't hit a timeout error", () => {
 		// Ollama only sends response headers once the model is loaded, so the
 		// response-start budget must cover a cold load (cline/cline#12829).
-		expect(OLLAMA_DEFAULT_TIMEOUT_MS).toBe(300_000);
+		expect(OLLAMA_DEFAULT_TIMEOUT_MS).toBe(1_800_000);
 	});
 });
 

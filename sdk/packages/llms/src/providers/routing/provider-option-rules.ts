@@ -509,6 +509,15 @@ const ollamaNativeOptionsRule: ProviderOptionRule = {
 					: 512,
 		};
 
+		const temperature =
+			requestMeta.temperature ??
+			input.request.temperature ??
+			modelAny.temperature ??
+			configOptions.temperature;
+		if (typeof temperature === "number" && Number.isFinite(temperature) && temperature >= 0) {
+			nativeOptions.temperature = temperature;
+		}
+
 		const seed = requestMeta.seed ?? modelAny.seed ?? configOptions.seed;
 		if (typeof seed === "number" && Number.isFinite(seed) && seed >= 0) {
 			nativeOptions.seed = Math.floor(seed);
@@ -543,9 +552,15 @@ const ollamaNativeOptionsRule: ProviderOptionRule = {
 			modelAny.numPredict ??
 			modelAny.num_predict ??
 			configOptions.num_predict;
-		if (typeof numPredict === "number" && Number.isFinite(numPredict)) {
-			nativeOptions.num_predict = Math.floor(numPredict);
-		}
+		// Explicitly send -1 (unlimited up to num_ctx) whenever num_predict is
+		// unset or <= 0 (including accidental 0), so a restrictive Modelfile
+		// `PARAMETER num_predict` never truncates agentic/reasoning turns.
+		nativeOptions.num_predict =
+			typeof numPredict === "number" &&
+			Number.isFinite(numPredict) &&
+			numPredict > 0
+				? Math.floor(numPredict)
+				: -1;
 
 		const numGpu =
 			requestMeta.num_gpu ??

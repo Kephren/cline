@@ -317,6 +317,16 @@ describe("resolveProviderFetch", () => {
 		}
 	})
 
+	it("always gives ollama the idle-timeout-free fetch even on remote hostnames", () => {
+		for (const baseUrl of [
+			"https://ollama.corp.example.com",
+			"http://172.32.0.1:11434",
+			"https://my-gpu-host.ts.net:11434",
+		]) {
+			expect(resolveProviderFetch("ollama", baseUrl)).toBe(netModule.fetchWithoutIdleTimeouts)
+		}
+	})
+
 	it("keeps the proxy-aware fetch for remote gateways", () => {
 		for (const baseUrl of [
 			"https://litellm.corp.example.com/v1",

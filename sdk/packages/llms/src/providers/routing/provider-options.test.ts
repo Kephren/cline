@@ -2013,7 +2013,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: false, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: false,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 				},
 				{
 					bucket: "openaiCompatible",
@@ -2031,7 +2034,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: false, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: false,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 				},
 				{
 					bucket: "openaiCompatible",
@@ -2049,7 +2055,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: true, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: true,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["reasoningEffort", "reasoning"],
 				},
 				{ bucket: "openaiCompatible", lacks: ["reasoningEffort", "reasoning"] },
@@ -2064,7 +2073,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: true, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: true,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["reasoningEffort", "reasoning"],
 				},
 				{ bucket: "openaiCompatible", lacks: ["reasoningEffort", "reasoning"] },
@@ -2080,7 +2092,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: true, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: true,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["reasoningEffort", "reasoning"],
 				},
 				{ bucket: "openaiCompatible", lacks: ["reasoningEffort", "reasoning"] },
@@ -2100,7 +2115,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: false, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: false,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["thinking"],
 				},
 				{
@@ -2120,7 +2138,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: false, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: false,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["reasoningEffort", "reasoning"],
 				},
 				{ bucket: "openaiCompatible", lacks: ["reasoningEffort", "reasoning"] },
@@ -2137,7 +2158,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: false, options: { num_ctx: 65536, num_batch: 512 } },
+					has: {
+						think: false,
+						options: { num_ctx: 65536, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["reasoningEffort", "reasoning"],
 				},
 				{ bucket: "openaiCompatible", lacks: ["reasoningEffort", "reasoning"] },
@@ -2153,7 +2177,10 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { think: true, options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						think: true,
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["reasoningEffort", "reasoning"],
 				},
 				{ bucket: "openaiCompatible", lacks: ["think", "reasoning"] },
@@ -2168,7 +2195,9 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 			expect: [
 				{
 					bucket: "ollama",
-					has: { options: { num_ctx: 32768, num_batch: 512 } },
+					has: {
+						options: { num_ctx: 32768, num_batch: 512, num_predict: -1 },
+					},
 					lacks: ["think", "reasoningEffort", "reasoning"],
 				},
 				{ bucket: "openaiCompatible", lacks: ["think", "reasoning"] },
@@ -2209,6 +2238,7 @@ describe("composeAiSdkProviderOptions: family/provider thinking patches", () => 
 						options: {
 							num_ctx: 32768,
 							num_batch: 512,
+							num_predict: -1,
 							top_p: 0.95,
 							top_k: 40,
 							repeat_penalty: 1.15,

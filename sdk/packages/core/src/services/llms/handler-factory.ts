@@ -91,6 +91,54 @@ function buildGatewayProviderOptions(
 		Object.assign(options, config.sap);
 	}
 
+	if (config.providerId === "ollama") {
+		const modelAny = config.modelInfo as Record<string, unknown> | undefined;
+		const temperature = modelAny?.temperature ?? config.temperature;
+		const minP = modelAny?.minP ?? modelAny?.min_p;
+		const topP = modelAny?.topP ?? modelAny?.top_p;
+		const topK = modelAny?.topK ?? modelAny?.top_k;
+		const repeatPenalty = modelAny?.repeatPenalty ?? modelAny?.repeat_penalty;
+		const seed = modelAny?.seed;
+		const numPredict = modelAny?.numPredict ?? modelAny?.num_predict;
+		const numGpu = modelAny?.numGpu ?? modelAny?.num_gpu;
+		const numBatch = modelAny?.numBatch ?? modelAny?.num_batch;
+		Object.assign(options, {
+			...(typeof temperature === "number" &&
+			Number.isFinite(temperature) &&
+			temperature >= 0
+				? { temperature }
+				: {}),
+			...(typeof minP === "number" && Number.isFinite(minP) && minP > 0
+				? { min_p: minP }
+				: {}),
+			...(typeof topP === "number" && Number.isFinite(topP) && topP > 0
+				? { top_p: topP }
+				: {}),
+			...(typeof topK === "number" && Number.isFinite(topK) && topK >= 0
+				? { top_k: Math.floor(topK) }
+				: {}),
+			...(typeof repeatPenalty === "number" &&
+			Number.isFinite(repeatPenalty) &&
+			repeatPenalty > 0
+				? { repeat_penalty: repeatPenalty }
+				: {}),
+			...(typeof seed === "number" && Number.isFinite(seed) && seed >= 0
+				? { seed: Math.floor(seed) }
+				: {}),
+			...(typeof numPredict === "number" && Number.isFinite(numPredict)
+				? { num_predict: Math.floor(numPredict) }
+				: {}),
+			...(typeof numGpu === "number" && Number.isFinite(numGpu) && numGpu >= 0
+				? { num_gpu: Math.floor(numGpu) }
+				: {}),
+			...(typeof numBatch === "number" &&
+			Number.isFinite(numBatch) &&
+			numBatch > 0
+				? { num_batch: Math.floor(numBatch) }
+				: {}),
+		});
+	}
+
 	return compactOptions(options);
 }
 
@@ -145,6 +193,7 @@ function toGatewayConfiguredModel(
 	id: string,
 	model: ModelInfo,
 ): Omit<GatewayModelDefinition, "providerId"> {
+	const modelAny = model as unknown as Record<string, unknown>;
 	return {
 		id,
 		name: model.name ?? id,
@@ -157,6 +206,23 @@ function toGatewayConfiguredModel(
 		modalities: model.modalities,
 		capabilities: toGatewayModelCapabilities(model.capabilities),
 		reasoningOptions: model.reasoningOptions,
+		...(typeof modelAny.temperature === "number"
+			? { temperature: modelAny.temperature }
+			: {}),
+		...(typeof modelAny.minP === "number" ? { minP: modelAny.minP } : {}),
+		...(typeof modelAny.topP === "number" ? { topP: modelAny.topP } : {}),
+		...(typeof modelAny.topK === "number" ? { topK: modelAny.topK } : {}),
+		...(typeof modelAny.repeatPenalty === "number"
+			? { repeatPenalty: modelAny.repeatPenalty }
+			: {}),
+		...(typeof modelAny.seed === "number" ? { seed: modelAny.seed } : {}),
+		...(typeof modelAny.numPredict === "number"
+			? { numPredict: modelAny.numPredict }
+			: {}),
+		...(typeof modelAny.numGpu === "number" ? { numGpu: modelAny.numGpu } : {}),
+		...(typeof modelAny.numBatch === "number"
+			? { numBatch: modelAny.numBatch }
+			: {}),
 		metadata: {
 			// Configured models replace gateway catalog entries, so retain the
 			// per-model protocol used by providers with mixed API endpoints.

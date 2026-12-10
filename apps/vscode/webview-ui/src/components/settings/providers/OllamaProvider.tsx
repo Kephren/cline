@@ -32,22 +32,40 @@ const COMMON_CONTEXT_PRESETS = [512, 2048, 4096, 8192, 32768]
 export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: OllamaProviderProps) => {
 	const { apiConfiguration } = useExtensionState()
 	const { handleFieldChange, handleFieldsChange } = useApiConfigurationHandlers()
-	const { config, write, commitSelection } = useProviderConfig("ollama")
+	const { config, read, write, commitSelection } = useProviderConfig("ollama")
 
 	const [ollamaModels, setOllamaModels] = useState<string[]>([])
 	const [isPreloading, setIsPreloading] = useState(false)
 	const [preloadStatus, setPreloadStatus] = useState<string | null>(null)
 
+	// Re-read providers.json whenever Chat Area or external state updates Ollama settings
+	useEffect(() => {
+		void read()
+	}, [read, apiConfiguration?.ollamaApiOptionsCtxNum, apiConfiguration?.ollamaBaseUrl, apiConfiguration?.ollamaReasoning])
+
 	const ollamaBaseUrl = config?.baseUrl ?? apiConfiguration?.ollamaBaseUrl
-	// providers.json (config.contextWindow) is the source of truth; the legacy
-	// apiConfiguration string is a migration fallback.
-	const ollamaNumCtx = config?.contextWindow || Number.parseInt(apiConfiguration?.ollamaApiOptionsCtxNum || "", 10)
+	// Prefer live apiConfiguration.ollamaApiOptionsCtxNum when set (instant sync with Chat Area
+	// slider/autotune; host keeps globalState, providers.json, and models.json in lockstep),
+	// falling back to providers.json config.contextWindow.
+	const stateCtxNum = Number.parseInt(apiConfiguration?.ollamaApiOptionsCtxNum || "", 10)
+	const ollamaNumCtx =
+		Number.isFinite(stateCtxNum) && stateCtxNum > 0
+			? stateCtxNum
+			: typeof config?.contextWindow === "number" && config.contextWindow > 0
+				? config.contextWindow
+				: Number.NaN
+	// Exclude openAiModelInfoSafeDefaults.temperature (0) so editing context window or picking a
+	// model in Settings never clobbers the user's configured Ollama temperature back to 0.
 	const ollamaModelInfo = useMemo(() => {
+		const { temperature: _ignoredDefaultTemp, ...safeDefaults } = openAiModelInfoSafeDefaults
 		return {
-			...openAiModelInfoSafeDefaults,
+			...safeDefaults,
 			...(Number.isFinite(ollamaNumCtx) && ollamaNumCtx > 0 ? { contextWindow: ollamaNumCtx } : {}),
+			...(typeof apiConfiguration?.ollamaTemperature === "number" && Number.isFinite(apiConfiguration.ollamaTemperature)
+				? { temperature: apiConfiguration.ollamaTemperature }
+				: {}),
 		}
-	}, [ollamaNumCtx])
+	}, [ollamaNumCtx, apiConfiguration?.ollamaTemperature])
 	const ollamaModelInfoById = useMemo(
 		() => Object.fromEntries(ollamaModels.map((modelId) => [modelId, { ...ollamaModelInfo, name: modelId }])),
 		[ollamaModelInfo, ollamaModels],
@@ -66,30 +84,58 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 	})
 
 	const handleApplyContextWindow = useCallback(
-		(numCtx: number | undefined) => {
-			void write({ contextWindow: numCtx ?? 0 }).catch((error) =>
-				console.error("Failed to update Ollama context window:", error),
-			)
-			void handleFieldsChange({
-				ollamaIsTuned: false,
-				ollamaTunedContextSize: undefined,
-				ollamaTunedModel: undefined,
-				ollamaApiOptionsCtxNum: numCtx ? String(numCtx) : undefined,
-			}).catch((error) => console.error("Failed to update Ollama context fields:", error))
+		async (numCtx: number | undefined) => {
+			try {
+				await handleFieldsChange({
+					ollamaIsTuned: false,
+					ollamaTunedContextSize: undefined,
+					ollamaTunedModel: undefined,
+					ollamaApiOptionsCtxNum: numCtx ? String(numCtx) : undefined,
+				})
+			} catch (error) {
+				console.error("Failed to update Ollama context fields:", error)
+			}
+
+			try {
+				await write({ contextWindow: numCtx ?? 0 })
+			} catch (error) {
+				console.error("Failed to update Ollama context window:", error)
+			}
 
 			if (selectedModel.modelId) {
-				void commitModelSelection({
-					modelId: selectedModel.modelId,
-					overrides: { contextWindow: numCtx },
-					modelInfo: {
-						...openAiModelInfoSafeDefaults,
-						name: selectedModel.modelId,
-						...(numCtx ? { contextWindow: numCtx } : {}),
-					},
-				}).catch((error) => console.error("Failed to update Ollama context window:", error))
+				const { temperature: _ignoredDefaultTemp, ...safeDefaults } = openAiModelInfoSafeDefaults
+				try {
+					await commitModelSelection({
+						modelId: selectedModel.modelId,
+						overrides: {
+							contextWindow: numCtx,
+							...(typeof apiConfiguration?.ollamaTemperature === "number" &&
+							Number.isFinite(apiConfiguration.ollamaTemperature)
+								? { temperature: apiConfiguration.ollamaTemperature }
+								: {}),
+							...(typeof apiConfiguration?.ollamaReasoning === "boolean"
+								? { supportsReasoning: apiConfiguration.ollamaReasoning }
+								: {}),
+						},
+						modelInfo: {
+							...safeDefaults,
+							name: selectedModel.modelId,
+							...(numCtx ? { contextWindow: numCtx } : {}),
+						},
+					})
+				} catch (error) {
+					console.error("Failed to update Ollama context window:", error)
+				}
 			}
 		},
-		[write, handleFieldsChange, selectedModel.modelId, commitModelSelection],
+		[
+			write,
+			handleFieldsChange,
+			selectedModel.modelId,
+			commitModelSelection,
+			apiConfiguration?.ollamaTemperature,
+			apiConfiguration?.ollamaReasoning,
+		],
 	)
 
 	const handlePreloadModel = useCallback(async () => {
@@ -104,13 +150,19 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 					modelName: targetModel,
 					contextWindow: Number.isFinite(ollamaNumCtx) && ollamaNumCtx > 0 ? ollamaNumCtx : 0,
 					numGpu:
-						typeof apiConfiguration?.ollamaNumGpu === "number"
+						typeof apiConfiguration?.ollamaNumGpu === "number" && apiConfiguration.ollamaNumGpu >= 0
 							? apiConfiguration.ollamaNumGpu
-							: 99,
+							: undefined,
 					numPredict:
 						typeof apiConfiguration?.ollamaNumPredict === "number"
 							? apiConfiguration.ollamaNumPredict
-							: undefined,
+							: -1,
+					topP: typeof apiConfiguration?.ollamaTopP === "number" ? apiConfiguration.ollamaTopP : 0.95,
+					topK: typeof apiConfiguration?.ollamaTopK === "number" ? apiConfiguration.ollamaTopK : 20,
+					repeatPenalty:
+						typeof apiConfiguration?.ollamaRepeatPenalty === "number"
+							? apiConfiguration.ollamaRepeatPenalty
+							: 1.0,
 					keepAlive: "10m",
 				}),
 			)
@@ -129,6 +181,9 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 		ollamaNumCtx,
 		apiConfiguration?.ollamaNumGpu,
 		apiConfiguration?.ollamaNumPredict,
+		apiConfiguration?.ollamaTopP,
+		apiConfiguration?.ollamaTopK,
+		apiConfiguration?.ollamaRepeatPenalty,
 	])
 
 	const handleBaseUrlChange = useCallback(
@@ -197,23 +252,31 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 			<OllamaModelPicker
 				ollamaModels={ollamaModels}
 				onFocus={requestOllamaModels}
-				onModelChange={(modelId) => {
+				onModelChange={async (modelId) => {
 					const trimmedModelId = modelId.trim()
 					if (!trimmedModelId) {
 						return
 					}
 					if (apiConfiguration?.ollamaTunedModel && apiConfiguration.ollamaTunedModel !== trimmedModelId) {
-						void handleFieldsChange({
-							ollamaIsTuned: false,
-							ollamaTunedContextSize: undefined,
-							ollamaTunedModel: undefined,
-						}).catch((err) => console.error("Failed to reset tuned state on model change:", err))
+						try {
+							await handleFieldsChange({
+								ollamaIsTuned: false,
+								ollamaTunedContextSize: undefined,
+								ollamaTunedModel: undefined,
+							})
+						} catch (err) {
+							console.error("Failed to reset tuned state on model change:", err)
+						}
 					}
-					void commitModelSelection({
-						modelId: trimmedModelId,
-						overrides: Number.isFinite(ollamaNumCtx) && ollamaNumCtx > 0 ? { contextWindow: ollamaNumCtx } : undefined,
-						modelInfo: { ...ollamaModelInfo, name: trimmedModelId },
-					}).catch((error) => console.error("Failed to update Ollama model selection:", error))
+					try {
+						await commitModelSelection({
+							modelId: trimmedModelId,
+							overrides: Number.isFinite(ollamaNumCtx) && ollamaNumCtx > 0 ? { contextWindow: ollamaNumCtx } : undefined,
+							modelInfo: { ...ollamaModelInfo, name: trimmedModelId },
+						})
+					} catch (error) {
+						console.error("Failed to update Ollama model selection:", error)
+					}
 				}}
 				placeholder={ollamaModels.length > 0 ? "Search and select a model..." : "e.g. llama3.1"}
 				selectedModelId={selectedModel.modelId || ""}
@@ -274,19 +337,26 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 						initialValue={
 							apiConfiguration?.ollamaTemperature !== undefined
 								? String(apiConfiguration.ollamaTemperature)
-								: "0.8"
+								: "0.7"
 						}
 						onChange={(value) => {
 							if (value.trim() === "") {
 								void handleFieldChange("ollamaTemperature", undefined)
+								try {
+									localStorage.removeItem("cline:ollama:temperature")
+								} catch {}
 								return
 							}
 							const numValue = Number.parseFloat(value)
 							if (!Number.isNaN(numValue) && numValue >= 0 && numValue <= 2) {
-								void handleFieldChange("ollamaTemperature", Math.round(numValue * 10) / 10)
+								const rounded = Math.round(numValue * 10) / 10
+								void handleFieldChange("ollamaTemperature", rounded)
+								try {
+									localStorage.setItem("cline:ollama:temperature", String(rounded))
+								} catch {}
 							}
 						}}
-						placeholder="Default: 0.8"
+						placeholder="Default: 0.7 (recommended 0.6–0.8 for Qwen 3/4)"
 						style={{ width: "100%" }}>
 						<span className="font-semibold">Temperature (0.0 - 2.0)</span>
 					</DebouncedTextField>
@@ -302,7 +372,11 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 						onChange={(value) => {
 							const numValue = Number.parseFloat(value)
 							if (!Number.isNaN(numValue) && numValue >= 0 && numValue <= 1) {
-								handleFieldChange("ollamaMinP", Math.round(numValue * 100) / 100)
+								const rounded = Math.round(numValue * 100) / 100
+								void handleFieldChange("ollamaMinP", rounded)
+								try {
+									localStorage.setItem("cline:ollama:minP", String(rounded))
+								} catch {}
 							}
 						}}
 						placeholder="Default: 0.00"
@@ -316,15 +390,19 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 					{/* Top-P Nucleus Sampling */}
 					<DebouncedTextField
 						initialValue={
-							apiConfiguration?.ollamaTopP !== undefined ? String(apiConfiguration.ollamaTopP) : "0.90"
+							apiConfiguration?.ollamaTopP !== undefined ? String(apiConfiguration.ollamaTopP) : "0.95"
 						}
 						onChange={(value) => {
 							const numValue = Number.parseFloat(value)
 							if (!Number.isNaN(numValue) && numValue >= 0 && numValue <= 1) {
-								handleFieldChange("ollamaTopP", Math.round(numValue * 100) / 100)
+								const rounded = Math.round(numValue * 100) / 100
+								void handleFieldChange("ollamaTopP", rounded)
+								try {
+									localStorage.setItem("cline:ollama:topP", String(rounded))
+								} catch {}
 							}
 						}}
-						placeholder="Typical: 0.90 - 0.95 (default 0.90)"
+						placeholder="Typical: 0.90 - 0.95 (default 0.95)"
 						style={{ width: "100%" }}>
 						<span className="font-semibold">Top-P Nucleus Sampling (0.00 - 1.00)</span>
 					</DebouncedTextField>
@@ -335,15 +413,18 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 					{/* Top-K Sampling */}
 					<DebouncedTextField
 						initialValue={
-							apiConfiguration?.ollamaTopK !== undefined ? String(apiConfiguration.ollamaTopK) : "40"
+							apiConfiguration?.ollamaTopK !== undefined ? String(apiConfiguration.ollamaTopK) : "20"
 						}
 						onChange={(value) => {
 							const numValue = Number.parseInt(value, 10)
 							if (!Number.isNaN(numValue) && numValue >= 0) {
-								handleFieldChange("ollamaTopK", numValue)
+								void handleFieldChange("ollamaTopK", numValue)
+								try {
+									localStorage.setItem("cline:ollama:topK", String(numValue))
+								} catch {}
 							}
 						}}
-						placeholder="Typical: 40 - 50 (default 40)"
+						placeholder="Typical: 20 - 40 (default 20)"
 						style={{ width: "100%" }}>
 						<span className="font-semibold">Top-K Sampling (0 - 100+)</span>
 					</DebouncedTextField>
@@ -356,15 +437,19 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 						initialValue={
 							apiConfiguration?.ollamaRepeatPenalty !== undefined
 								? String(apiConfiguration.ollamaRepeatPenalty)
-								: "1.10"
+								: "1.00"
 						}
 						onChange={(value) => {
 							const numValue = Number.parseFloat(value)
 							if (!Number.isNaN(numValue) && numValue >= 0 && numValue <= 2) {
-								handleFieldChange("ollamaRepeatPenalty", Math.round(numValue * 100) / 100)
+								const rounded = Math.round(numValue * 100) / 100
+								void handleFieldChange("ollamaRepeatPenalty", rounded)
+								try {
+									localStorage.setItem("cline:ollama:repeatPenalty", String(rounded))
+								} catch {}
 							}
 						}}
-						placeholder="Typical: 1.00 - 1.20 (default 1.10)"
+						placeholder="Typical: 1.00 - 1.15 (default 1.00)"
 						style={{ width: "100%" }}>
 						<span className="font-semibold">Repeat Penalty (0.00 - 2.00)</span>
 					</DebouncedTextField>
@@ -380,7 +465,10 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 								checked={apiConfiguration?.ollamaSeedEnabled ?? false}
 								onChange={(e: any) => {
 									const checked = (e.target as HTMLInputElement).checked
-									handleFieldChange("ollamaSeedEnabled", checked)
+									void handleFieldChange("ollamaSeedEnabled", checked)
+									try {
+										localStorage.setItem("cline:ollama:seedEnabled", String(checked))
+									} catch {}
 								}}>
 								Enable fixed seed
 							</VSCodeCheckbox>
@@ -394,7 +482,10 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 									onChange={(value) => {
 										const numValue = Number.parseInt(value, 10)
 										if (!Number.isNaN(numValue) && numValue >= 0) {
-											handleFieldChange("ollamaSeedValue", numValue)
+											void handleFieldChange("ollamaSeedValue", numValue)
+											try {
+												localStorage.setItem("cline:ollama:seedValue", String(numValue))
+											} catch {}
 										}
 									}}
 									placeholder="42"
@@ -414,7 +505,10 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 							checked={apiConfiguration?.ollamaReasoning ?? true}
 							onChange={(e: any) => {
 								const checked = (e.target as HTMLInputElement).checked
-								handleFieldChange("ollamaReasoning", checked)
+								void handleFieldChange("ollamaReasoning", checked)
+								void write({ reasoning: { enabled: checked } }).catch((err) =>
+									console.error("Failed to sync Ollama reasoning to provider config:", err),
+								)
 							}}>
 							Enable thinking output for reasoning models
 						</VSCodeCheckbox>
@@ -436,7 +530,7 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 
 					<DebouncedTextField
 						initialValue={
-							apiConfiguration?.requestTimeoutMs ? apiConfiguration.requestTimeoutMs.toString() : "300000"
+							apiConfiguration?.requestTimeoutMs ? apiConfiguration.requestTimeoutMs.toString() : "1800000"
 						}
 						onChange={(value) => {
 							// Convert to number, with validation
@@ -445,7 +539,7 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 								handleFieldChange("requestTimeoutMs", numValue)
 							}
 						}}
-						placeholder="Default: 300000 (5 minutes)"
+						placeholder="Default: 1800000 (30 minutes)"
 						style={{ width: "100%" }}>
 						<span className="font-semibold">Request Timeout (ms)</span>
 					</DebouncedTextField>
@@ -458,25 +552,26 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 						initialValue={
 							apiConfiguration?.ollamaNumPredict !== undefined
 								? String(apiConfiguration.ollamaNumPredict)
-								: ""
+								: "-1"
 						}
 						onChange={(value) => {
 							if (value.trim() === "") {
-								void handleFieldChange("ollamaNumPredict", undefined)
+								void handleFieldChange("ollamaNumPredict", -1)
 								try {
-									localStorage.removeItem("cline:ollama:numPredict")
+									localStorage.setItem("cline:ollama:numPredict", "-1")
 								} catch {}
 								return
 							}
 							const numValue = Number.parseInt(value, 10)
 							if (!Number.isNaN(numValue)) {
-								void handleFieldChange("ollamaNumPredict", numValue)
+								const normalized = numValue > 0 ? numValue : -1
+								void handleFieldChange("ollamaNumPredict", normalized)
 								try {
-									localStorage.setItem("cline:ollama:numPredict", String(numValue))
+									localStorage.setItem("cline:ollama:numPredict", String(normalized))
 								} catch {}
 							}
 						}}
-						placeholder="Default: Ollama default (-1 for unlimited, e.g. 128)"
+						placeholder="Default: -1 (unlimited up to num_ctx)"
 						style={{ width: "100%" }}>
 						<span className="font-semibold">Max Generation Tokens (num_predict)</span>
 					</DebouncedTextField>
@@ -487,38 +582,70 @@ export const OllamaProvider = ({ showModelOptions, isPopup, currentMode }: Ollam
 					{/* GPU Offload Layers (num_gpu) */}
 					<div className="flex flex-col gap-1 mt-1">
 						<span className="font-semibold text-xs">GPU Offload Layers (num_gpu)</span>
-						<div className="flex items-center gap-2">
-							<VSCodeCheckbox
-								checked={apiConfiguration?.ollamaNumGpu === undefined || apiConfiguration.ollamaNumGpu >= 99}
-								onChange={(e: any) => {
-									const checked = (e.target as HTMLInputElement).checked
-									const val = checked ? 99 : 0
-									void handleFieldChange("ollamaNumGpu", val)
-									try {
-										localStorage.setItem("cline:ollama:numGpu", String(val))
-									} catch {}
-								}}>
-								Full GPU Offload (99 layers)
-							</VSCodeCheckbox>
-							{apiConfiguration?.ollamaNumGpu !== undefined && apiConfiguration.ollamaNumGpu < 99 && (
-								<DebouncedTextField
-									initialValue={String(apiConfiguration.ollamaNumGpu)}
-									onChange={(value) => {
-										const numValue = Number.parseInt(value, 10)
-										if (!Number.isNaN(numValue) && numValue >= 0) {
-											void handleFieldChange("ollamaNumGpu", numValue)
-											try {
-												localStorage.setItem("cline:ollama:numGpu", String(numValue))
-											} catch {}
-										}
-									}}
-									placeholder="0"
-									style={{ width: "90px" }}
-								/>
-							)}
-						</div>
+						{(() => {
+							const currentNumGpu = apiConfiguration?.ollamaNumGpu
+							const gpuMode: "auto" | "full" | "custom" =
+								currentNumGpu === undefined || currentNumGpu < 0
+									? "auto"
+									: currentNumGpu >= 99
+										? "full"
+										: "custom"
+							const setGpuMode = (mode: "auto" | "full" | "custom") => {
+								const val = mode === "auto" ? -1 : mode === "full" ? 99 : 0
+								void handleFieldChange("ollamaNumGpu", val)
+								try {
+									localStorage.setItem("cline:ollama:gpuMode", mode)
+									localStorage.setItem("cline:ollama:numGpu", String(val))
+								} catch {}
+							}
+							return (
+								<div className="flex flex-wrap items-center gap-2">
+									<div className="flex items-center rounded border border-[var(--vscode-input-border)] overflow-hidden text-xs">
+										{(
+											[
+												{ id: "auto", label: "Auto (Ollama)" },
+												{ id: "full", label: "Full (99)" },
+												{ id: "custom", label: "Custom" },
+											] as const
+										).map((opt, idx) => (
+											<button
+												key={opt.id}
+												type="button"
+												className={`px-2 py-1 cursor-pointer border-0 transition-colors ${
+													idx > 0 ? "border-l border-[var(--vscode-input-border)]" : ""
+												} ${
+													gpuMode === opt.id
+														? "bg-[var(--vscode-button-secondaryBackground)] text-[var(--vscode-button-secondaryForeground)] font-semibold"
+														: "bg-transparent text-[var(--vscode-descriptionForeground)] hover:text-[var(--vscode-foreground)]"
+												}`}
+												onClick={() => setGpuMode(opt.id)}>
+												{opt.label}
+											</button>
+										))}
+									</div>
+									{gpuMode === "custom" && (
+										<DebouncedTextField
+											initialValue={String(currentNumGpu ?? 0)}
+											onChange={(value) => {
+												const numValue = Number.parseInt(value, 10)
+												if (!Number.isNaN(numValue) && numValue >= 0) {
+													const clamped = Math.min(99, numValue)
+													void handleFieldChange("ollamaNumGpu", clamped)
+													try {
+														localStorage.setItem("cline:ollama:gpuMode", clamped >= 99 ? "full" : "custom")
+														localStorage.setItem("cline:ollama:numGpu", String(clamped))
+													} catch {}
+												}
+											}}
+											placeholder="0"
+											style={{ width: "90px" }}
+										/>
+									)}
+								</div>
+							)
+						})()}
 						<p className="text-xs mt-0 text-description">
-							Number of model layers to offload onto GPU (default: 99 offloads all layers).
+							Auto (default) lets Ollama balance layers between GPU and CPU; Full (99) forces all layers onto GPU; Custom sets exact layers (0 = CPU only).
 						</p>
 					</div>
 
