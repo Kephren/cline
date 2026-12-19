@@ -357,6 +357,7 @@
 		"package": "bun run check-types && bun run lint && bun run build:production",
 		"package:vsix": "bunx vsce package --no-dependencies --allow-package-secrets sendgrid --out dist/cline.vsix",
 		"package:quick": "bun run build:webview && bun esbuild.mjs --production && bunx vsce package --no-dependencies --allow-package-secrets sendgrid --out dist/cline.vsix",
+		"package:release": "node scripts/package-kephren-vsix.mjs",
 		"build:production": "bun run build:webview && bun esbuild.mjs --production",
 		"protos": "node scripts/build-proto.mjs",
 		"protos-python": "node scripts/build-python-proto.mjs",
