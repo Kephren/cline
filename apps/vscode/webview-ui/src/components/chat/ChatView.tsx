@@ -10,6 +10,7 @@ import { useShowNavbar } from "@/context/PlatformContext"
 import { useNormalizedApiConfiguration } from "@/hooks/useNormalizedApiConfiguration"
 import { FileServiceClient, UiServiceClient } from "@/services/grpc-client"
 import { AlertCircleIcon, LoaderCircleIcon } from "lucide-react"
+import ClineProviderStageNotice from "../common/ClineProviderStageNotice"
 import { Navbar } from "../menu/Navbar"
 import AutoApproveBar from "./auto-approve-menu/AutoApproveBar"
 // Import utilities and hooks from the new structure
@@ -423,6 +424,7 @@ const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryVie
 						)}
 					</div>
 				)}
+				<ClineProviderStageNotice />
 				{task ? (
 					<TaskSection
 						apiMetrics={apiMetrics}

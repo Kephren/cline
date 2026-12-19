@@ -1,3 +1,4 @@
+import { isLocalRuntime } from "@cline/shared/browser"
 import type { ApiConfiguration } from "@shared/api"
 import { mentionRegex, mentionRegexGlobal } from "@shared/context-mentions"
 import { StringRequest } from "@shared/proto/cline/common"
@@ -1372,8 +1373,10 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 			updateHighlights()
 		}, [inputValue, handleInputChange, updateHighlights])
 
+		// Ollama and LM Studio models are chosen from the Local Models tab.
+		const opensLocalModels = !cloudActOnly && isLocalRuntime(selectedProvider)
 		const handleModelButtonClick = () => {
-			navigateToSettingsModelPicker({ targetSection: "api-config" })
+			navigateToSettingsModelPicker({ targetSection: opensLocalModels ? "local-models" : "api-config" })
 		}
 
 		const [ollamaModels, setOllamaModels] = useState<string[]>([])
@@ -4192,7 +4195,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 											data-testid="ollama-model-select"
 											onChange={(e) => {
 												if (e.target.value === "__settings__") {
-													handleModelButtonClick()
+													navigateToSettingsModelPicker({ targetSection: "api-config" })
 												} else if (e.target.value) {
 													handleOllamaModelSelect(e.target.value)
 												}
@@ -4245,7 +4248,7 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 											onClick={handleModelButtonClick}
 											role="button"
 											tabIndex={0}
-											title="Open API Settings">
+											title={opensLocalModels ? "Open Local Models" : "Open API Settings"}>
 											<ModelButtonContent className="text-xs flex items-center gap-1">
 												{!didHydrateState && (
 													<LoaderCircleIcon className="w-3 h-3 animate-spin inline shrink-0" />
